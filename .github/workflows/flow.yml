@@ -238,9 +238,15 @@ jobs:
               set -e
               apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
                 $(sed -n "s/^RUNTIME: //p" /pkg/README-Linux.txt) > /dev/null
-              QT_QPA_PLATFORM=offscreen /pkg/bin/synthgui --project /pkg/projects/sonata_telegraph.json --run all
-              for s in synth pnr sta lvs bit uf2; do printf "%s %s\n" $s "$(cat ~/synthgui-work/sonata_telegraph/$s.status)"; grep -q "^0 " ~/synthgui-work/sonata_telegraph/$s.status; done
-              test -s ~/synthgui-work/sonata_telegraph/top.bit'
+              # the steps by name: Run all would include Program (JTAG), which a fresh Settings ticks and no board answers
+              steps=synth,pnr,fom,sta,lvs,bit,uf2
+              QT_QPA_PLATFORM=offscreen /pkg/bin/synthgui --project /pkg/projects/sonata_telegraph.json --run $steps || true
+              w=~/synthgui-work/sonata_telegraph ok=1
+              for s in ${steps//,/ }; do
+                printf "%-6s %s\n" $s "$(cat $w/$s.status 2>/dev/null || echo "did not run")"
+                grep -q "^0 " $w/$s.status 2>/dev/null || { ok=0; tail -20 $w/$s.log 2>/dev/null; }
+              done
+              test $ok = 1 && test -s $w/top.bit'
             echo "::endgroup::"
           done
 
