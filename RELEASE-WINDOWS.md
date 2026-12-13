@@ -92,7 +92,7 @@ the run started from, so after fixing a script start a new run instead.
 
 ## Checking the zip before publishing
 
-Download the run's artifact (`gh run download RUN --repo jrrk2/synthgui --name synthgui-windows`), unzip it to a new
+Download the run's artifact (`gh run download RUN --repo openXC7/synthgui --name synthgui-windows`), unzip it to a new
 folder, and with neither MSYS2 nor bash available (for example `PATH` set to `C:\Windows\System32;C:\Windows` and
 `MSYS2_ROOT` pointing at a folder that does not exist, so synthgui cannot add `C:\msys64\mingw64\bin`):
 

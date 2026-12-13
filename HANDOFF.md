@@ -9,7 +9,7 @@ submodules), `build-deps/`, `projects/` and `xc7/` unless a step below says othe
 
 Needs Qt 6 (Widgets; 6.5 or newer), CMake 3.16+ and a C++17 compiler (MSVC 2022, or MinGW from the Qt installer).
 
-    git clone https://github.com/jrrk2/synthgui.git
+    git clone https://github.com/openXC7/synthgui.git
     cd synthgui
     cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.x.x/msvc2022_64    # or the MinGW kit
     cmake --build build --config Release

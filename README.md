@@ -169,7 +169,7 @@ file in a new window.
 ## VC707 linear BPI flash
 
 The VC707's 128 MB flash (U3) is reached through a JTAG bridge built with this flow: `projects/vc707_bpi_bridge` (openFPGALoader's
-`bpiOverJtag` core, Apache-2.0, with the data bus split for the pad buffers). openFPGALoader (the `jrrk2` fork, which has the `vc707`
+`bpiOverJtag` core, Apache-2.0, with the data bus split for the pad buffers). openFPGALoader (the openXC7 fork, which has the `vc707`
 board) looks for it as `bpiOverJtag_xc7vx485tffg1761.bit.gz` in `OPENFPGALOADER_SOJ_DIR`; the bridge's own `.bit` is gzipped to that name.
 
     openFPGALoader -b vc707 -f johnson.bit                      write the image at slot offset 0
@@ -194,9 +194,9 @@ The tools the flow calls are submodules under `deps/`:
 
 | submodule | provides |
 | --- | --- |
-| `verilator` (jrrk2, `synthesis` branch) | `--map-only-output` synthesis; `--map-only-verilog` the same netlist as structural Verilog; `--map-only-sdc` timing analysis and timing-driven mapping |
+| `verilator` (openXC7, `synthesis` branch) | `--map-only-output` synthesis; `--map-only-verilog` the same netlist as structural Verilog; `--map-only-sdc` timing analysis and timing-driven mapping |
 | `nextpnr` (openXC7, `timing-cal` branch: silicon-calibrated delays, RAMB36E1 paths timed), `prjxray` (openXC7) | pinned to the commits the flow was proven on; prjxray's `xc7frames2bit` makes the bitstream from the frames the built-in `fasm2frames` writes |
-| `fasm2netlist` (jrrk2, `lvs-verilator-json`) | `tileverilog`, `lvs_equiv` |
+| `fasm2netlist` (openXC7, `lvs-verilator-json`) | `tileverilog`, `lvs_equiv` |
 
 See [docs/vc707-rv32gc-onchip.md](docs/vc707-rv32gc-onchip.md) for the RV32GC harness that routes and loads its own window, and how its CPU configuration was chosen.
 
@@ -345,7 +345,7 @@ Install [MSYS2](https://www.msys2.org), then in a MINGW64 shell:
     pacman -S --needed make autoconf automake libtool bison flex help2man git patch gperf \
         zip mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,boost,eigen3,tcl,swig,zlib,python,readline,dlfcn,z3,qt6-base,qt6-tools}
     git config --global core.autocrlf false     # before cloning: CRLF breaks the autotools and generator scripts
-    git clone --recurse-submodules https://github.com/jrrk2/synthgui.git && cd synthgui
+    git clone --recurse-submodules https://github.com/openXC7/synthgui.git && cd synthgui
     JOBS=3 scripts/build-deps.sh                # JOBS: each compile can take 1 GB; the default is every CPU
     cmake -S . -B build -G Ninja && cmake --build build
     scripts/package-windows.sh                  # build-release/synthgui-VERSION-windows-x64/
