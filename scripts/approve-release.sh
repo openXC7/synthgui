@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$tag" ] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-repo=${REPO:-jrrk2/synthgui}
+repo=${REPO:-openXC7/synthgui}
 w=${WORK:-$(mktemp -d)}; mkdir -p "$w"; cd "$w"
 [ "$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft)" = true ] || { echo "$tag is not a draft release: nothing to approve" >&2; exit 1; }
 rm -rf assets; mkdir assets

@@ -23,7 +23,7 @@ fi
 if [ "${1:-}" = --is-signed ]; then   # exit 0 if the file already carries a signature that verifies
   osslsigncode verify -in "$2" 2>/dev/null | grep -q "^Signature verification: ok"; exit $?
 fi
-in=$1; out=$2; desc=${3:-synthgui}; url=${4:-https://github.com/jrrk2/synthgui}
+in=$1; out=$2; desc=${3:-synthgui}; url=${4:-https://github.com/openXC7/synthgui}
 M=${SIMPLYSIGN_MODULE:-/usr/lib/libSimplySignPKCS.so}
 if [ -n "$R" ]; then
   prov=$R/usr/lib/x86_64-linux-gnu/ossl-modules/pkcs11.so
