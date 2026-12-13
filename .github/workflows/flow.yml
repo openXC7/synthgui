@@ -69,7 +69,8 @@ env:
     johnson counter vc707_calc vc707_bramtest vc707_ledtest vc707_flashprobe vc707_bpi_bridge vc707_routethru
   # vc707_ethmin is with the long designs because nextpnr's placer had not finished it after 48 minutes on a runner (the other
   # Virtex-7 projects take 10 to 90 seconds); it comes back to QUICK when that is understood
-  LONG: cdc6000 vc707_cdc_eth vc707_ethmin vc707_romlinux sonata_romlinux
+  # ss20_vc707 (the SPARCstation 20: synthesis about 5 minutes, place and route 48 on 24 cores) is the largest of them
+  LONG: cdc6000 vc707_cdc_eth vc707_ethmin vc707_romlinux sonata_romlinux ss20_vc707
 
 jobs:
   tools:
