@@ -127,6 +127,11 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "A <= assignment in a combinational block."},
         {"synth.warn.IMPLICIT", "IMPLICIT: implicitly declared net", OptionSpec::Bool, "1", "-Wno-IMPLICIT", false,
          "A net used without a declaration."},
+        {"synth.warn.USEBEFOREDECL", "USEBEFOREDECL: signal used before its declaration", OptionSpec::Bool, "1",
+         "-Wno-USEBEFOREDECL", false,
+         "A wire, reg or parameter read above the line that declares it.  Verilator stops on it (an error, "
+         "not a warning) for nets and variables since November 2026 (#9347); RTL that other tools accept "
+         "often does this.  Checked, it is neither reported nor an error."},
 
         // ---- place and route: nextpnr-himbaechel (xilinx)
         {"pnr.placer", "Placer", OptionSpec::Choice, "heap", "--placer {}", true,
