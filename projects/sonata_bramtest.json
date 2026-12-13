@@ -105,6 +105,7 @@
     "synth.warn.UNOPTFLAT": "1",
     "synth.warn.TIMESCALEMOD": "1",
     "synth.warn.SPECIFYIGN": "1",
+    "synth.warn.USEBEFOREDECL": "1",
     "synth.timing": "1"
   },
   "family": "artix7"
