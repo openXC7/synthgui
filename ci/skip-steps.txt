@@ -1,3 +1,2 @@
 # Steps CI leaves out of a project, and why:  PROJECT  STEP  reason.
 # The job summary lists each as "skipped" with this reason, so it is never silent; delete the line once the step passes.
-ss20_vc707 lvs 111538 proved, 5 differ where the tile model is short (the board runs): PLLE2 CLKOUT0-3 into BUFGCTRL not traced, an ODDR in OLOGIC not extracted
