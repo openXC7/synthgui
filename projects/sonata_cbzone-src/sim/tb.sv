@@ -14,6 +14,15 @@ module tb;
     if (dut.u_core.tr_valid && ntr < `TRACE) begin ntr++; $display("retire %h %h", dut.u_core.tr_pc, dut.u_core.tr_insn); end
     if (dut.u_core.tr_trap) $display("TRAP cause %h epc %h tval %h", dut.u_core.tr_cause, dut.u_core.tr_epc, dut.u_core.tr_tval);
   end
+`ifdef FRAMESTATS
+  // each frame the LCD starts: the lit pixels of the buffer it is about to send
+  integer lit, w, n;
+  always @(posedge clk) if (dut.frame) begin
+    lit = 0;
+    for (w = 0; w < 1280; w++) for (n = 0; n < 16; n++) if (dut.u_fb.mem[{dut.show_next, w[10:0]}][n*4 +: 4] != 0) lit++;
+    $display("frame %0d buffer %0d lit %0d", dut.frames, dut.show_next, lit);
+  end
+`endif
   initial begin
     repeat (10) @(posedge clk);
     nrst = 1;

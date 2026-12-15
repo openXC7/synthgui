@@ -48,7 +48,7 @@ module legend64_sonata #(
   logic [7:0]  dmem_be;
   logic [63:0] mtime, mtimecmp;
   logic        msip;
-  legend64 #(.RESET_PC(64'h0000_0000_8000_0000)) u_core (
+  legend64 #(.RESET_PC(64'h0000_0000_8000_0000), .MMU(1'b0)) u_core (
       .clk, .rst_n(core_rst_n),
       .imem_req, .imem_addr, .imem_gnt, .imem_rvalid, .imem_rdata,
       .dmem_req, .dmem_we, .dmem_addr, .dmem_wdata, .dmem_be, .dmem_gnt, .dmem_rvalid, .dmem_rdata,
@@ -93,7 +93,7 @@ module legend64_sonata #(
   wire [14:0] pix_i = {py, 7'b0} + {2'b0, py, 5'b0} + {7'b0, px};  // y * 160 + x
   legend_tdp_be #(.AW(12), .NB(8)) u_fb (
       .clk,
-      .a_addr({show, 1'b0, pix_i[14:4]}), .a_q(fb_lq),
+      .a_addr({show, pix_i[14:4]}), .a_q(fb_lq),
       .b_addr(dmem_addr[14:3]), .b_we((dmem_req && dmem_we && d_fb) ? dmem_be : 8'h00),
       .b_d(dmem_wdata), .b_q(fb_dq)
   );

@@ -17,7 +17,16 @@ static jmp_buf unwind;
 static int back = 1;                /* the buffer being drawn: the other one is on the screen */
 static volatile uint8_t *fb;
 
-enum { TOP = (FB_H - 113) / 2, VIEW_W = FB_W, VIEW_H = 113 };
+/* the game's 0..1 coordinates, scaled so that the screen it draws fills the 160 x 128 LCD: x 0.015..0.96 (the
+ * messages to the window's right edge), y 0.07..0.925 (the window's top edge to the panel's foot); the line of red
+ * messages and score above the window (y < TEXT_Y) is drawn over the window's top edge instead */
+#define SCALE_X 169.0f
+#define SCALE_Y 149.0f
+#define LEFT_X  0.015f
+#define TOP_Y   0.07f
+#define TEXT_Y  0.065f
+#define TEXT_TOP 0.004f
+enum { VIEW_W = FB_W, VIEW_H = FB_H };
 
 /* ---- colours: 0xRRGGBB to a palette entry */
 static unsigned long pal_rgb[16];
@@ -41,7 +50,7 @@ static int colour_of(unsigned long rgb) {
 /* ---- pixels and lines (Bresenham), clipped to the view */
 static inline void plot(int x, int y, int c) {
     if ((unsigned)x >= VIEW_W || (unsigned)y >= VIEW_H) return;
-    volatile uint8_t *p = fb + (y + TOP) * (FB_W / 2) + (x >> 1);
+    volatile uint8_t *p = fb + y * (FB_W / 2) + (x >> 1);
     *p = (x & 1) ? (uint8_t)((*p & 0x0f) | c << 4) : (uint8_t)((*p & 0xf0) | c);
 }
 static void line(int x0, int y0, int x1, int y1, int c) {
@@ -60,7 +69,9 @@ static int clampi(float v) { return v < -4096 ? -4096 : v > 4096 ? 4096 : (int)v
 
 void drawLineRel(float x1, float y1, float x2, float y2, unsigned long drawforeground) {
     if (!drawforeground) return;                /* the iOS port drops background-coloured lines too */
-    line(clampi(x1 * VIEW_W), clampi(y1 * VIEW_H), clampi(x2 * VIEW_W), clampi(y2 * VIEW_H), colour_of(drawforeground));
+    float top = (y1 < TEXT_Y && y2 < TEXT_Y) ? TEXT_TOP : TOP_Y;
+    line(clampi((x1 - LEFT_X) * SCALE_X), clampi((y1 - top) * SCALE_Y), clampi((x2 - LEFT_X) * SCALE_X),
+         clampi((y2 - top) * SCALE_Y), colour_of(drawforeground));
 }
 
 /* a new frame: draw into the buffer that is not on the screen, cleared */
@@ -71,8 +82,8 @@ void resetdraw(void) {
 }
 /* show it, once the LCD has started the frame that takes it */
 static void show(void) {
+    BOARD_SHOW = (uint64_t)back;                /* asked first: a frame starting before the read below takes it */
     uint64_t f = BOARD_SHOW >> 1;
-    BOARD_SHOW = (uint64_t)back;
     while ((BOARD_SHOW >> 1) == f) ;
     back ^= 1;
 }
@@ -126,7 +137,7 @@ static float tilt_x, tilt_y;
 static unsigned was;
 static void joystick_in(void) {
     unsigned js = js_read();
-    float tx = (js & JS_RIGHT) ? 1.0f : (js & JS_LEFT) ? -1.0f : 0.0f;
+    float tx = (js & JS_LEFT) ? 1.0f : (js & JS_RIGHT) ? -1.0f : 0.0f;   /* the portrait rot() turns tilt x round */
     float ty = (js & JS_UP) ? 1.0f : (js & JS_DOWN) ? -1.0f : 0.0f;
     tilt_x += (tx * 0.6f - tilt_x) * 0.25f;
     tilt_y += (ty * 0.6f - tilt_y) * 0.25f;

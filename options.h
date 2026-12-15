@@ -135,7 +135,8 @@ inline const std::vector<OptionSpec>& optionSpecs() {
 
         // ---- place and route: nextpnr-himbaechel (xilinx)
         {"pnr.placer", "Placer", OptionSpec::Choice, "heap", "--placer {}", true,
-         "Analytic (HeAP) or simulated annealing.", "heap|HeAP (analytic)\nsa|Simulated annealing"},
+         "Analytic (HeAP), simulated annealing, or static (electrostatic; routes the dense Sonata builds HeAP does not).",
+         "heap|HeAP (analytic)\nsa|Simulated annealing\nstatic|Static (electrostatic)"},
         {"pnr.no_tmdriv", "No timing-driven placement", OptionSpec::Bool, "1", "--no-tmdriv", true,
          "Place for wirelength only."},
         {"pnr.timingweight", "Placer timing weight", OptionSpec::Int, "100", "--placer-heap-timingweight {}", true,

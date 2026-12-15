@@ -25,7 +25,7 @@
   ],
   "lvs_equiv": "{builds}/fasm2netlist/lvs_equiv",
   "name": "sonata_cbzone_debug",
-  "nextpnr_flags": "--placer-heap-timingweight 100 --placer-heap-congestion-spread --router router2 -o hold-fix=8 --timing-allow-fail",
+  "nextpnr_flags": "--placer static --router router2 -o hold-fix=8 -o clock-tree=on -o bram-place=on --timing-allow-fail -o static-legaliser=window -o static-refine=dp+sa -o join-rule=on",
   "nextpnr": "{builds}/nextpnr/nextpnr-himbaechel",
   "openfpgaloader": "{prefix}/bin/openFPGALoader",
   "part": "xc7a50tcsg324-1",
@@ -70,6 +70,11 @@
       "label": "LVS"
     },
     {
+      "id": "image",
+      "label": "Program image",
+      "command": "sh {srcdir}/sw/lanes.sh {program} {work}/image && @bram-init --fasm {fasm} --placement {placement} --meminit {meminit} --rom u_ram.mem_lane0_inst={work}/image/lane0.hex --rom u_ram.mem_lane1_inst={work}/image/lane1.hex --rom u_ram.mem_lane2_inst={work}/image/lane2.hex --rom u_ram.mem_lane3_inst={work}/image/lane3.hex --rom u_ram.mem_lane4_inst={work}/image/lane4.hex --rom u_ram.mem_lane5_inst={work}/image/lane5.hex --rom u_ram.mem_lane6_inst={work}/image/lane6.hex --rom u_ram.mem_lane7_inst={work}/image/lane7.hex --out {fasm}"
+    },
+    {
       "command": "{fasm2frames} --part {part} --db-root {prjxray_db}/{family} {fasm} {work}/{top}.frames && {frames2bit} --part_file {prjxray_db}/{family}/{part}/part.yaml --part_name {part} --frm_file {work}/{top}.frames --output_file {bit}",
       "id": "bit",
       "label": "Bitstream"
@@ -101,7 +106,6 @@
     "pnr.router": "router2",
     "pnr.allow_fail": "1",
     "pnr.hold_fix": "8",
-    "pnr.timingweight": "60",
     "pnr.clock_tree": "on",
     "pnr.bram_place": "on",
     "synth.warn.WIDTHTRUNC": "1",
@@ -113,8 +117,11 @@
     "synth.warn.TIMESCALEMOD": "1",
     "synth.warn.SPECIFYIGN": "1",
     "synth.warn.USEBEFOREDECL": "1",
-    "synth.timing": "1"
+    "synth.timing": "1",
+    "pnr.placer": "static",
+    "pnr.extra": "-o static-legaliser=window -o static-refine=dp+sa -o join-rule=on"
   },
   "family": "artix7",
-  "params": "-GRAM_HEX='\"{root}/projects/sonata_cbzone-src/cbzone_debug.hex\"' --map-only-max-fanout 32 --map-only-bram-x2-x4"
+  "params": "-GRAM_HEX='\"{root}/projects/sonata_cbzone-src/cbzone_debug.hex\"' --map-only-max-fanout 32 --map-only-bram-x2-x4",
+  "program": "{srcdir}/cbzone_debug.hex"
 }
