@@ -1,0 +1,5 @@
+obj-*/
+*.png
+*.log
+fb.hex
+palette.hex
