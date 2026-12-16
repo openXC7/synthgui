@@ -19,7 +19,7 @@ chip databases in DEST/../share/himbaechel/xilinx (Contents/share), where nextpn
 
 Everything is copied from this checkout's build-deps/ and deps/ (scripts/build-deps.sh builds them). No file under
 /opt/homebrew is referenced afterwards. Only the macOS system libraries and the basic shell utilities are used from the host. There is no Python: the converters the flow needs (FASM to frames, UF2, the STA and block
-RAM scripts) are built into synthgui itself (`synthgui --tool NAME`, see tools/), so the bundle holds only the tools that
+RAM scripts) are built into synthgui itself (run on its threads, see tools/), so the bundle holds only the tools that
 have their own maintainers, each as its own executable.
 """
 import os, re, shutil, subprocess, sys

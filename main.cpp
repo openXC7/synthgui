@@ -13,6 +13,7 @@
 //   synthgui --project p.json --screenshot out.png [--view chip|area|timing|log|edit]
 //                                                     render one view from existing results and exit
 
+#include <algorithm>
 #include <QApplication>
 #include <QSettings>
 #include <QMenu>
@@ -51,6 +52,9 @@
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QGridLayout>
+#include <QInputDialog>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QMainWindow>
 #include <QMap>
@@ -62,7 +66,11 @@
 #include <QThread>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QMouseEvent>
+#include <QTouchEvent>
 #include <QSet>
+#include <QTextBrowser>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -76,10 +84,13 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <QResizeEvent>
+#include <QElapsedTimer>
 
 #include <QFontDatabase>
 #include <QInputDialog>
 #include "flow.h"
+#include "logo.h"
 #include "tools/bram_init/bram_init.hpp"
 
 // ---------------------------------------------------------------- editor
@@ -267,6 +278,32 @@ private:
 // Everything a project needs that is not toolchain plumbing.  The toolchain paths,
 // steps and device capacity come from a template project (projects/*.json next to
 // the binary), so a new project starts from a flow that is known to work.
+// A phone (MainWindow's pages): the tabs along the bottom, short names, a file menu for the tree, when the screen's
+// shorter side is under 600 points (an iPhone, not an iPad). SYNTHGUI_LAYOUT=phone or =desktop chooses anywhere.
+static bool phoneLayout() {
+    const QByteArray l = qgetenv("SYNTHGUI_LAYOUT");
+    if (l == "phone") return true;
+    if (l == "desktop") return false;
+    const QScreen* sc = QGuiApplication::primaryScreen();
+    if (!sc) return false;
+    const QSize z = sc->availableGeometry().size();
+    return qMin(z.width(), z.height()) < 600;
+}
+
+#ifdef Q_OS_IOS
+// iOS: each window and dialog, as it is shown, fills the screen (not menus, pop-ups, tool tips or message boxes)
+class FitScreen final : public QObject {
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override {
+        if (e->type() == QEvent::Show)
+            if (auto* w = qobject_cast<QWidget*>(o); w && w->isWindow() && !qobject_cast<QMessageBox*>(w) &&
+                (w->windowType() == Qt::Window || w->windowType() == Qt::Dialog) && !(w->windowState() & Qt::WindowMaximized))
+                w->setWindowState(w->windowState() | Qt::WindowMaximized);
+        return QObject::eventFilter(o, e);
+    }
+};
+#endif
+
 class NewProjectDialog final : public QDialog {
 public:
     QString created;  // path of the written project file
@@ -348,7 +385,18 @@ public:
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
         auto* v = new QVBoxLayout(this);
+#ifdef Q_OS_IOS
+        // a phone's screen is smaller than the form: it scrolls, with the buttons below it on screen
+        auto* page = new QWidget;
+        page->setLayout(form);
+        auto* scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(page);
+        v->addWidget(scroll);
+#else
         v->addLayout(form);
+#endif
         v->addWidget(buttons);
         loadTemplate();
     }
@@ -557,7 +605,7 @@ private:
     }
 };
 
-void openProjectWindow(const QString& file);
+bool openProjectWindow(const QString& file);
 
 // ---------------------------------------------------------------- options
 
@@ -694,11 +742,202 @@ private:
 // ---------------------------------------------------------------- settings
 namespace {
 
-class SettingsDialog final : public QDialog {
+// ---- credits: the authors of synthgui and of the tools it is built from (assets/authors.txt, scripts/authors.sh) ----
+// A build with tools linked in credits those it has (no openFPGALoader on iOS); one without runs whichever the
+// projects name, so it credits them all.
+struct Credit {
+    QString name, what, object;  // object: the tool it is linked in as (embedded::Tool::object), if any
+    QStringList authors;  // by surname (scripts/authors.sh)
+};
+static QList<Credit> credits() {
+    QList<Credit> cs;
+    QFile f(":/authors.txt");
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return cs;
+    for (const QString& line : QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts)) {
+        if (line.startsWith('#')) continue;
+        if (line.startsWith("== ")) cs.append({line.mid(3).section('|', 0, 0), line.section('|', 1, 1), line.section('|', 2, 2), {}});
+        else if (!cs.isEmpty()) cs.last().authors << line;
+    }
+    const auto& linked = embedded::tools();
+    if (!linked.empty())
+        cs.removeIf([&](const Credit& c) {
+            return !c.object.isEmpty() &&
+                   std::none_of(linked.begin(), linked.end(), [&](const embedded::Tool& t) { return c.object == t.object; });
+        });
+    return cs;
+}
+static int creditedPeople(const QList<Credit>& cs) {
+    QSet<QString> all;
+    for (const Credit& c : cs) for (const QString& a : c.authors) all.insert(a);
+    return int(all.size());
+}
+
+// The credits as HTML: each component, what it does, everyone who wrote it (by surname). centred: rolled
+// like a film's (the splash), else as a document (About)
+static QString creditsHtml(const QList<Credit>& cs, bool centred) {
+    QString html;
+    for (const Credit& c : cs) {
+        QStringList names;
+        for (const QString& a : c.authors) names << a.toHtmlEscaped();
+        html += QString("<h3%1>%2 <span style='font-weight:normal; color:#606060'>(%3)</span></h3><p%1>%4</p>")
+                    .arg(centred ? " align='center'" : "", c.name.toHtmlEscaped(), c.what.toHtmlEscaped(),
+                         names.join(centred ? " &middot; " : ", "));
+    }
+    return html;
+}
+
+// The splash's credits: the names in a label that moves up through a window clipped to the space it has, by the time
+// since the roll started (40 pixels a second), so a slow frame does not slow the roll. Nothing scrolls and nothing
+// takes the focus or input (a scrolling QTextBrowser rolled in the simulator but not on a phone, and iOS's
+// text-selection helper crashed on it once deleted). A desktop's mouse wheel stops the roll and moves it by hand.
+class CreditRoll final : public QWidget {
 public:
-    // steps: those of the project the dialog was opened from (the choice is per step id and holds for every project); none: the usual ones
-    explicit SettingsDialog(QList<Step> steps = {}, QWidget* parent = nullptr) : QDialog(parent), m_steps(std::move(steps)) {
-        setWindowTitle("Settings");
+    explicit CreditRoll(const QString& html) {
+        setFocusPolicy(Qt::NoFocus);
+        setAttribute(Qt::WA_InputMethodEnabled, false);
+        m_text = new QLabel(html, this);
+        m_text->setWordWrap(true);
+        m_text->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+        m_text->setTextInteractionFlags(Qt::NoTextInteraction);
+        m_text->setFocusPolicy(Qt::NoFocus);
+        m_text->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    // where the roll is: 0 shows the top of the names, end() the bottom
+    void setOffset(double y) {
+        m_offset = qBound(0.0, y, end());
+        m_text->move(0, -qRound(m_offset));
+    }
+    double offset() const { return m_offset; }
+    double end() const { return qMax(0, m_text->height() - height()); }
+    void stopByHand() { m_byHand = true; }
+    bool byHand() const { return m_byHand; }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override {
+        QWidget::resizeEvent(e);
+        m_text->resize(width(), m_text->heightForWidth(width()));
+        setOffset(m_offset);
+    }
+    void wheelEvent(QWheelEvent* e) override {
+        m_byHand = true;
+        setOffset(m_offset - e->angleDelta().y() / 2.0);
+        e->accept();
+    }
+
+private:
+    QLabel* m_text;
+    double m_offset = 0;
+    bool m_byHand = false;
+};
+
+// The splash screen: what synthgui is built from and by whom, every author rolling past. It closes on Continue, a tap
+// or click outside the list, or a moment after the roll ends; touches on the list are ignored.
+class Splash final : public QWidget {
+public:
+    Splash() : QWidget(nullptr, Qt::SplashScreen | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint) {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setFocusPolicy(Qt::NoFocus);
+        setAutoFillBackground(true);
+        QPalette pal = palette();
+        pal.setColor(QPalette::Window, QColor(0xfa, 0xfa, 0xfa));
+        pal.setColor(QPalette::WindowText, QColor(0x20, 0x20, 0x20));
+        setPalette(pal);
+        const bool phone = phoneLayout();
+        if (phone) {  // a phone's text is large for its width: a size down
+            QFont f = font();
+            f.setPointSizeF(f.pointSizeF() * 0.85);
+            setFont(f);
+        }
+        auto* v = new QVBoxLayout(this);
+        v->setContentsMargins(phone ? 16 : 28, phone ? 40 : 24, phone ? 16 : 28, phone ? 28 : 20);
+        auto* head = new QHBoxLayout;
+        auto* icon = new QLabel;
+        icon->setPixmap(QPixmap(":/icon/synthgui-128.png").scaled(phone ? 56 : 72, phone ? 56 : 72, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        head->addWidget(icon);
+        auto* title = new QLabel("<div style='font-size:26pt; font-weight:bold'>synthgui</div>"
+                                 "<div>Verilog to a Xilinx 7-series bitstream, with open-source tools</div>");
+        title->setWordWrap(true);
+        head->addWidget(title, 1);
+        v->addLayout(head);
+        const QList<Credit> cs = credits();
+        auto* intro = new QLabel(QString("Built on the work of %1 people:").arg(creditedPeople(cs)));
+        intro->setAlignment(Qt::AlignHCenter);
+        intro->setContentsMargins(0, 10, 0, 4);
+        v->addWidget(intro);
+        m_roll = new CreditRoll("<div style='line-height:130%'>" + creditsHtml(cs, true) + "</div>");
+        v->addWidget(m_roll, 1);
+        auto* go = new QPushButton("Continue");
+        go->setFocusPolicy(Qt::NoFocus);
+        connect(go, &QPushButton::clicked, this, &QWidget::close);
+        v->addWidget(go, 0, Qt::AlignHCenter);
+        if (phone) {  // the screen (iOS makes it so anyway)
+            const QRect scr = QGuiApplication::primaryScreen()->availableGeometry();
+            resize(qMin(430, scr.width()), scr.height());
+        }
+        else setFixedSize(660, 600);
+        connect(&m_tick, &QTimer::timeout, this, [this] {
+            if (m_roll->byHand()) { m_tick.stop(); return; }
+            m_roll->setOffset(m_clock.elapsed() * 0.04);  // 40 pixels a second
+            if (m_roll->offset() >= m_roll->end()) {
+                m_tick.stop();
+                QTimer::singleShot(2500, this, &QWidget::close);
+            }
+        });
+    }
+
+protected:
+    void closeEvent(QCloseEvent* e) override {
+        m_tick.stop();
+        QWidget::closeEvent(e);
+    }
+    // the roll starts once the splash is on the screen, not while the app is still loading
+    void showEvent(QShowEvent* e) override {
+        QWidget::showEvent(e);
+        if (!m_started) QTimer::singleShot(1200, this, [this] { m_clock.start(); m_tick.start(16); });
+        // for tests: SYNTHGUI_SPLASH_CLOSE=ms closes it as Continue would, after ms
+        if (!m_started && qEnvironmentVariableIsSet("SYNTHGUI_SPLASH_CLOSE"))
+            QTimer::singleShot(qEnvironmentVariableIntValue("SYNTHGUI_SPLASH_CLOSE"), this, &QWidget::close);
+        m_started = true;
+    }
+    // a tap or click outside the list closes the splash; on the list (CreditRoll) it is ignored
+    void mousePressEvent(QMouseEvent* e) override {
+        if (!m_roll->geometry().contains(e->position().toPoint())) close();
+    }
+
+private:
+    CreditRoll* m_roll;
+    QTimer m_tick;
+    QElapsedTimer m_clock;
+    bool m_started = false;
+};
+
+// About: everyone, component by component
+static void showAbout(QWidget* parent) {
+    QDialog d(parent);
+    d.setWindowTitle("About synthgui");
+    auto* v = new QVBoxLayout(&d);
+    auto* text = new QTextBrowser;
+    const QList<Credit> cs = credits();
+    QString html = QString("<h2>synthgui</h2><p>Verilog to a Xilinx 7-series bitstream, with open-source tools. "
+                           "Built on the work of %1 people, listed by component and by surname, from each one's "
+                           "git history.</p>").arg(creditedPeople(cs));
+    html += creditsHtml(cs, false);
+    text->setHtml(html);
+    v->addWidget(text);
+    auto* bb = new QDialogButtonBox(QDialogButtonBox::Close);
+    QObject::connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    v->addWidget(bb);
+    d.resize(640, 640);
+    d.exec();
+}
+
+// Which steps Run all calls, one tick box a step: the Flow tab of Settings, and on iOS (no menus) the Prefs page.
+// live: each tick is kept at once (the page); otherwise save() keeps them (the dialog's OK).
+class FlowChoices final : public QWidget {
+public:
+    // steps: those of the open project (the choice is per step id and holds for every project); none: the usual ones
+    explicit FlowChoices(QList<Step> steps = {}, QString project = {}, bool live = false, QWidget* parent = nullptr)
+        : QWidget(parent), m_steps(std::move(steps)), m_project(std::move(project)) {
         if (m_steps.isEmpty())
             for (const char* id : {"synth", "pnr", "fom", "sta", "lvs", "bit", "uf2", "program", "program_uf2"}) {
                 Step st;
@@ -707,30 +946,50 @@ public:
                 st.nonvolatile = st.id == "program_uf2";
                 m_steps << st;
             }
-        auto* v = new QVBoxLayout(this);
-        auto* tabs = new QTabWidget;
-        auto* flow = new QWidget;
-        auto* fl = new QVBoxLayout(flow);
+        auto* fl = new QVBoxLayout(this);
         auto* box = new QGroupBox("Tools Run all calls");
         auto* bl = new QVBoxLayout(box);
         for (const Step& st : m_steps) {
-            auto* c = new QCheckBox(st.nonvolatile ? st.label + "  (writes the board's non-volatile memory)" : st.label);
+            const QString label = QString(st.label).replace("&", "&&");   // a lone & is a mnemonic
+            auto* c = new QCheckBox(st.nonvolatile ? label + "  (writes the board's non-volatile memory)" : label);
             c->setToolTip("step " + st.id);
-            c->setChecked(runAllStep(st.id, st.nonvolatile));
+            c->setChecked(runAllStep(m_project, st));
+            if (live) connect(c, &QCheckBox::toggled, this, [this, id = st.id](bool on) { setRunAllStep(m_project, id, on); });
             m_boxes[st.id] = c;
             bl->addWidget(c);
         }
         fl->addWidget(box);
         auto* note = new QLabel(
             "Run all (the toolbar button, and --run all) calls the ticked steps, in the flow's order, and says which it left out. "
-            "A step's own button in the toolbar always runs it, ticked or not.\n\nThe choice is kept by step name for every project. "
+            "A step's own button in the toolbar always runs it, ticked or not.\n\nThe choice is kept for this project. "
             "A UF2 step copies the bitstream to the board's USB drive (the Sonata's SONATA drive), where the board's own firmware "
             "writes it to non-volatile flash, so it is what the board boots from after a power cycle: it is off until ticked. "
+#ifdef Q_OS_IOS
+            "LVS checks the routed design against the synthesized netlist; the bitstream does not need it, and on a big design it "
+            "is the step that needs the most memory.");
+#else
             "The JTAG Program step loads the FPGA's volatile configuration.");
+#endif
         note->setWordWrap(true);
         fl->addWidget(note);
         fl->addStretch(1);
-        tabs->addTab(flow, "Flow");
+    }
+    void save() {
+        for (auto it = m_boxes.cbegin(); it != m_boxes.cend(); ++it) setRunAllStep(m_project, it.key(), it.value()->isChecked());
+    }
+    QList<Step> m_steps;
+    QString m_project;                   // Project::settingsId; empty: the choice for every project
+    QMap<QString, QCheckBox*> m_boxes;   // by step id
+};
+
+class SettingsDialog final : public QDialog {
+public:
+    explicit SettingsDialog(QList<Step> steps = {}, QString project = {}, QWidget* parent = nullptr) : QDialog(parent) {
+        setWindowTitle("Settings");
+        auto* v = new QVBoxLayout(this);
+        auto* tabs = new QTabWidget;
+        m_flow = new FlowChoices(std::move(steps), std::move(project));
+        tabs->addTab(m_flow, "Flow");
         v->addWidget(tabs);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         connect(buttons, &QDialogButtonBox::accepted, this, [this] { save(); accept(); });
@@ -738,11 +997,8 @@ public:
         v->addWidget(buttons);
         setMinimumWidth(480);
     }
-    void save() {
-        for (auto it = m_boxes.cbegin(); it != m_boxes.cend(); ++it) setRunAllStep(it.key(), it.value()->isChecked());
-    }
-    QList<Step> m_steps;
-    QMap<QString, QCheckBox*> m_boxes;   // by step id
+    void save() { m_flow->save(); }
+    FlowChoices* m_flow;
 };
 
 }  // namespace
@@ -1317,6 +1573,13 @@ private:
         if (dir.isEmpty()) dir = m_project ? m_project->dir : QFileInfo(m_path).absolutePath();
         m_buildLog->appendPlainText(QString("$ cd %1 && %2\n").arg(dir, cmd));
         setRomState(*m, "building...");
+#if !QT_CONFIG(process)
+        // iOS: an app starts no programs, so a ROM is built elsewhere and its image chosen here
+        m_buildLog->appendPlainText("this system has no shell to run the build command; build the image elsewhere and choose it");
+        setRomState(*m, "build failed");
+        m_buildQueue.clear();
+        (void)cmd;
+#else
         auto* proc = new QProcess(this);
         m_buildProc = proc;
         proc->setWorkingDirectory(dir);
@@ -1361,6 +1624,7 @@ private:
             buildNext();
         });
         proc->start("/bin/bash", {"-c", cmd});
+#endif
     }
 
     // Give the block RAMs of the selected ROMs (all, when none is selected) their image: the table rows then say "will change",
@@ -1437,7 +1701,11 @@ private:
     QCheckBox* m_showRams = nullptr;
     QTableWidget* m_romTable = nullptr;
     QPlainTextEdit* m_buildLog = nullptr;
+#if QT_CONFIG(process)
     QProcess* m_buildProc = nullptr;
+#else
+    QObject* m_buildProc = nullptr;  // never set: no builds here
+#endif
     QStringList m_buildQueue;
     QString m_path, m_placement, m_lastImageDir;
     QTableWidget* m_table = nullptr;
@@ -1454,7 +1722,7 @@ public:
         m_run.onStepDone = [this](const Step& s, int code, double secs) { stepDone(s, code, secs); };
         m_run.onDone = [this](bool ok) { runDone(ok); };
         setWindowTitle("synthgui - " + m_p.name);
-        resize(1500, 950);
+        resize(m_phone ? QSize(393, 800) : QSize(1500, 950));   // a phone fills its screen (FitScreen)
         QDir().mkpath(m_p.work);
 
         // files
@@ -1472,6 +1740,7 @@ public:
         // editors
         m_editors = new QTabWidget;
         m_editors->setTabsClosable(true);
+        m_editors->setDocumentMode(true);
         connect(m_editors, &QTabWidget::tabCloseRequested, this, [this](int i) {
             auto* ed = qobject_cast<QPlainTextEdit*>(m_editors->widget(i));
             if (ed && !confirmUnsaved({ed}, "closing it")) return;
@@ -1482,7 +1751,6 @@ public:
         connect(save, &QShortcut::activated, this, [this] { saveCurrent(); });
 
         // results
-        m_results = new QTabWidget;
         m_area = new QTableWidget(0, 4);
         m_area->setHorizontalHeaderLabels({"Cell", "Count", "Device", "Use"});
         m_area->horizontalHeader()->setStretchLastSection(true);
@@ -1493,17 +1761,18 @@ public:
         m_legend = new QLabel;
         m_legend->setStyleSheet("QLabel { background: #1b1d22; color: #dddddd; padding: 6px; }");
         m_legend->setAlignment(Qt::AlignTop);
-        auto* chipPanel = new QSplitter;
+        auto* chipPanel = new QSplitter(m_phone ? Qt::Vertical : Qt::Horizontal);
         chipPanel->addWidget(m_chip);
         chipPanel->addWidget(m_legend);
         chipPanel->setStretchFactor(0, 1);
+        m_chipPanel = chipPanel;
         m_pathClock = new QComboBox;
         m_path = new QTableWidget(0, 5);
         m_path->setHorizontalHeaderLabels({"Type", "Delay (ns)", "Total (ns)", "Cell / net", "From -> to"});
         m_path->horizontalHeader()->setStretchLastSection(true);
         m_path->setSelectionBehavior(QAbstractItemView::SelectRows);
-        auto* pathPanel = new QWidget;
-        auto* pl = new QVBoxLayout(pathPanel);
+        m_pathPanel = new QWidget;
+        auto* pl = new QVBoxLayout(m_pathPanel);
         pl->setContentsMargins(0, 0, 0, 0);
         pl->addWidget(m_pathClock);
         pl->addWidget(m_path);
@@ -1511,138 +1780,88 @@ public:
         connect(m_path, &QTableWidget::cellDoubleClicked, this, [this](int r, int) {
             const QString cell = m_path->item(r, 0)->data(Qt::UserRole).toString();
             const QPointF at = m_path->item(r, 0)->data(Qt::UserRole + 1).toPointF();
-            m_results->setCurrentWidget(m_chipPanel);
+            reveal(m_chipPanel);
             m_chip->focus(cell, at);
         });
         m_problems = new QListWidget;
+        m_problems->setWordWrap(true);
         connect(m_problems, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* it) {
             const QString f = it->data(Qt::UserRole).toString();
             if (!f.isEmpty()) openFile(f, it->data(Qt::UserRole + 1).toInt());
         });
-        // Log: the steps down the left, coloured by their last result, each
-        // with its own output -- a step's log stays put while another runs
+        // each step's log: its own page, on its stage's page, so a step's log stays put while another runs
         QFont mono("Monospace");
         mono.setStyleHint(QFont::TypeWriter);
-        m_logList = new QListWidget;
-        m_logStack = new QStackedWidget;
         for (const Step& st : m_p.steps) {
             auto* ed = new QPlainTextEdit;
             ed->setReadOnly(true);
             ed->setMaximumBlockCount(20000);
             ed->setFont(mono);
             m_logs[st.id] = ed;
-            m_logStack->addWidget(ed);
-            auto* it = new QListWidgetItem(st.label, m_logList);
-            it->setData(Qt::UserRole, st.id);
-            it->setForeground(QColor(0x60, 0x60, 0x60));
         }
-        m_logList->setMaximumWidth(m_logList->sizeHintForColumn(0) + 24);
-        connect(m_logList, &QListWidget::currentRowChanged, m_logStack, &QStackedWidget::setCurrentIndex);
-        m_logPanel = new QWidget;
-        auto* logLayout = new QHBoxLayout(m_logPanel);
-        logLayout->setContentsMargins(0, 0, 0, 0);
-        logLayout->setSpacing(0);
-        logLayout->addWidget(m_logList);
-        logLayout->addWidget(m_logStack, 1);
-        m_results->addTab(m_logPanel, "Log");
-        m_results->addTab(m_area, "Area");
-        m_results->addTab(m_timing, "Timing");
-        m_results->addTab(chipPanel, "Chip");
-        m_results->addTab(pathPanel, "Critical path");
-        m_pathPanel = pathPanel;
-        m_chipPanel = chipPanel;
-        m_results->addTab(m_problems, "Problems");
-
-        auto* right = new QSplitter(Qt::Vertical);
-        right->addWidget(m_editors);
-        right->addWidget(m_results);
-        right->setSizes({450, 500});
-        // left: the files, and the options of the steps that take them
-        auto* side = m_side = new QTabWidget;
-        side->addTab(m_files, "Files");
-        auto optionsTab = [this, side](const QString& stage, const QString& tool, const QString& title) {
+        auto options = [this](const QString& stage, const QString& tool) {
             auto* scroll = new QScrollArea;
             scroll->setWidgetResizable(true);
             scroll->setWidget(new OptionsPanel(stage, tool, &m_p.options, [this] { optionsChanged(); }));
-            side->addTab(scroll, title);
+            return scroll;
         };
-        optionsTab("synth", "Verilator", "Synthesis");
-        optionsTab("pnr", "nextpnr", "Place && route");
-        auto* split = new QSplitter;
-        split->addWidget(side);
-        split->addWidget(right);
-        split->setSizes({380, 1120});
-        setCentralWidget(split);
+        m_synthOptions = options("synth", "Verilator");
+        m_pnrOptions = options("pnr", "nextpnr");
 
+        // the pages: the project, its sources, then the flow's stages in order, each with its steps' buttons
+        m_pages = new QTabWidget;
+        m_pages->setDocumentMode(true);
+        if (m_phone) m_pages->setTabPosition(QTabWidget::South);
+        m_pages->addTab(projectPage(), "Project");
+        m_pages->addTab(editPage(), "Edit");
+        m_pages->addTab(stagePage("synth", {{m_synthOptions, "Options"}}, {{m_area, "Area"}}), m_phone ? "Synth" : "Synthesis");
+        m_pages->addTab(stagePage("pnr", {{m_pnrOptions, "Options"}}, {{m_chipPanel, "Chip"}}), m_phone ? "P&&R" : "Place && route");
+        m_pages->addTab(stagePage("timing", {{m_timing, "Timing"}, {m_pathPanel, "Critical path"}}, {}), "Timing");
+        m_pages->addTab(stagePage("bits", {}, {}), m_phone ? "Bits" : "Bitstream");
+#ifdef Q_OS_IOS
+        {   // Settings' Flow tab, as a page: an iOS app has no menu bar for File > Settings
+            auto* scroll = new QScrollArea;
+            scroll->setWidgetResizable(true);
+            scroll->setWidget(new FlowChoices(m_p.steps, m_p.settingsId(), true));
+            m_pages->addTab(scroll, "Prefs");
+        }
+#endif
+        setCentralWidget(m_pages);
+
+#ifndef Q_OS_IOS
         // Settings: the standard Preferences item on macOS (the application menu, Cmd+,), File > Settings... elsewhere
         auto* prefs = new QAction("Settings...", this);
         prefs->setMenuRole(QAction::PreferencesRole);
         prefs->setShortcut(QKeySequence::Preferences);
-        connect(prefs, &QAction::triggered, this, [this] { SettingsDialog(m_p.steps, this).exec(); });
-        menuBar()->addMenu("&File")->addAction(prefs);
-
-        // pipeline
-        auto* tb = addToolBar("Flow");
-        for (const Step& s : m_p.steps) {
-            QAction* a = tb->addAction(s.label, this, [this, s] { runSteps({s}); });
-            a->setToolTip(m_p.expand(s.command));
-            m_stepAction[s.id] = a;
-            m_stepStatus[s.id] = new QLabel(" " + s.label + ": - ");
-            statusBar()->addPermanentWidget(m_stepStatus[s.id]);
-        }
-        tb->addSeparator();
-        tb->addAction("Run all", this, [this] {
-            QStringList left;
-            const QList<Step> steps = FlowRunner::runAllSteps(m_p, &left);
-            if (!left.isEmpty())
-                statusBar()->showMessage("Run all leaves out " + left.join(", ") + " (Settings... > Flow ticks the tools it calls)", 12000);
-            runSteps(steps);
-        });
-        tb->addAction("Stop", this, [this] { m_run.stop(); });
-        tb->addAction("Reload results", this, [this] { refreshAll(); });
-        tb->addSeparator();
-        tb->addAction("New project...", this, [this] {
-            NewProjectDialog d(this);
-            if (d.exec() == QDialog::Accepted) openProjectWindow(d.created);
-        });
-        tb->addAction("Open project...", this, [this] {
-            const QString f = QFileDialog::getOpenFileName(this, "Open project", QFileInfo(m_p.path).absolutePath(), "synthgui project (*.json)");
-            if (!f.isEmpty()) openProjectWindow(f);
-        });
-        tb->addAction("Block RAMs...", this, [this] {   // the routed FASM's memories: new contents without a new P&R
-            const QString fasm = m_p.expand("{fasm}");
-            if (!QFileInfo::exists(fasm)) {
-                statusBar()->showMessage("No routed FASM yet: run Place & route first", 8000);
-                return;
-            }
-            auto* w = new BramInitWindow(this, &m_p);
-            w->setAttribute(Qt::WA_DeleteOnClose);
-            w->onBitstream = [this] {
-                for (const Step& st : m_p.steps)
-                    if (st.id == "bit") { runSteps({st}); return; }
-                statusBar()->showMessage("This project has no Bitstream step", 6000);
-            };
-            w->open(fasm, BramInitWindow::guessPlacement(fasm));
-            w->show();
-        });
+        connect(prefs, &QAction::triggered, this, [this] { settings(); });
+        QMenu* file = menuBar()->addMenu("&File");
+        file->addAction("New project...", this, [this] { newProject(); });
+        file->addAction("Open project...", QKeySequence::Open, this, [this] { openProject(); });
+        file->addAction(prefs);
+        // About: in the application menu on macOS, Help elsewhere
+        auto* about = menuBar()->addMenu("&Help")->addAction("About synthgui", this, [this] { showAbout(this); });
+        about->setMenuRole(QAction::AboutRole);
+#endif
 
         if (!m_p.sources.isEmpty()) openFile(m_p.sources.last(), 0);
         // the log pages start empty: a step's page shows only what it printed since this window opened (the last run's
         // logs stay in the work directory, and the results tabs still read its outputs)
-        if (!m_p.steps.isEmpty()) m_logList->setCurrentRow(0);
         refreshAll();
+        m_pages->setCurrentIndex(0);
     }
 
     // render one view for --screenshot
     QWidget* view(const QString& name) {
-        if (name == "area") { m_results->setCurrentWidget(m_area); return this; }
-        if (name == "timing") { m_results->setCurrentWidget(m_timing); return this; }
-        if (name == "log") { m_results->setCurrentWidget(m_logPanel); return this; }
-        if (name == "problems") { m_results->setCurrentWidget(m_problems); return this; }
-        if (name == "path") { m_results->setCurrentWidget(m_pathPanel); return this; }
-        if (name == "synthesis") { m_side->setCurrentIndex(1); return this; }
-        if (name == "pnr") { m_side->setCurrentIndex(2); return this; }
-        m_results->setCurrentWidget(m_chipPanel);
+        if (name == "area") reveal(m_area);
+        else if (name == "timing") reveal(m_timing);
+        else if (name == "log") { if (!m_p.steps.isEmpty()) showLog(m_p.steps.first().id); }
+        else if (name == "problems") reveal(m_problems);
+        else if (name == "path") reveal(m_pathPanel);
+        else if (name == "synthesis") reveal(m_synthOptions);
+        else if (name == "pnr") reveal(m_pnrOptions);
+        else if (name == "project") reveal(m_projectPage);
+        else if (name == "edit") reveal(m_editors);
+        else reveal(m_chipPanel);
         return this;
     }
     void fitChip() { m_chip->fit(); }
@@ -1661,22 +1880,217 @@ public:
     }
     // select a step's page in the Log tab
     void showLog(const QString& stepId) {
-        for (int i = 0; i < m_logList->count(); ++i)
-            if (m_logList->item(i)->data(Qt::UserRole).toString() == stepId) m_logList->setCurrentRow(i);
+        if (QPlainTextEdit* ed = m_logs.value(stepId)) reveal(ed);
     }
 
 private:
     // a step's state, on the status bar and on its entry in the Log tab's list
     void setStepState(const QString& stepId, const QString& text, const char* colour) {
-        if (QLabel* l = m_stepStatus.value(stepId)) {
+        for (QLabel* l : m_stepStatus.values(stepId)) {
             l->setText(text);
             l->setStyleSheet(QString("color: ") + colour);
         }
-        for (int i = 0; i < m_logList->count(); ++i) {
-            QListWidgetItem* it = m_logList->item(i);
-            if (it->data(Qt::UserRole).toString() == stepId) it->setForeground(QColor(colour));
-        }
     }
+
+    // ---- the pages
+    // the tab widgets above w, from the inside out, turned to show it (a page within a page)
+    static QTabWidget* tabsOf(QWidget* page) {
+        QWidget* stack = page ? page->parentWidget() : nullptr;
+        auto* tw = stack ? qobject_cast<QTabWidget*>(stack->parentWidget()) : nullptr;
+        return tw && tw->indexOf(page) >= 0 ? tw : nullptr;
+    }
+    void reveal(QWidget* w) {
+        for (QWidget* c = w; c && c != this; c = c->parentWidget())
+            if (QTabWidget* tw = tabsOf(c)) tw->setCurrentWidget(c);
+    }
+    static void setPageTitle(QWidget* page, const QString& title) {
+        if (QTabWidget* tw = tabsOf(page)) tw->setTabText(tw->indexOf(page), title);
+    }
+    // a path to show: from the app or its Documents on iOS (the rest is the sandbox's), from ~ elsewhere
+    static QString shortPath(const QString& path) {
+        QList<QPair<QString, QString>> roots;
+#ifdef Q_OS_IOS
+        roots << qMakePair(QCoreApplication::applicationDirPath(), QString("(app)"))
+              << qMakePair(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), QString("Documents"));
+#else
+        roots << qMakePair(QDir::homePath(), QString("~"));
+#endif
+        const QString p = QDir::cleanPath(path);
+        for (const auto& [root, name] : roots)
+            if (!root.isEmpty() && (p == root || p.startsWith(root + "/"))) return name + p.mid(root.size());
+        return p;
+    }
+    static QString stageOf(const QString& stepId) {
+        if (stepId == "synth") return "synth";
+        if (stepId == "pnr" || stepId == "fom") return "pnr";
+        if (stepId == "sta") return "timing";
+        return "bits";   // LVS, the bitstream, UF2, programming, a bridge
+    }
+    QPushButton* button(const QString& text, std::function<void()> f) {
+        auto* b = new QPushButton(text);
+        connect(b, &QPushButton::clicked, this, std::move(f));
+        return b;
+    }
+    // the project: what it is, what to do with it, where each step stands, what went wrong
+    QWidget* projectPage() {
+        auto* page = m_projectPage = new QWidget;
+        auto* v = new QVBoxLayout(page);
+        auto* title = new QLabel("<b>" + m_p.name.toHtmlEscaped() + "</b>");
+        title->setStyleSheet("font-size: 18pt");
+        v->addWidget(title);
+        auto* where = new QLabel(QString("Project: %1<br>Work: %2").arg(shortPath(m_p.path).toHtmlEscaped(),
+                                                                         shortPath(m_p.work).toHtmlEscaped()));
+        where->setToolTip(m_p.path + "\n" + m_p.work);
+        where->setWordWrap(true);
+        where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        where->setStyleSheet("color: #707070");
+        v->addWidget(where);
+        auto* grid = new QGridLayout;
+        const int cols = m_phone ? 2 : 4;
+        const QList<QPushButton*> bs = {
+            button("Run all", [this] { runAll(); }),
+            button("Stop", [this] { m_run.stop(); }),
+            button("Open project...", [this] { openProject(); }),
+            button("New project...", [this] { newProject(); }),
+            button("Settings...", [this] { settings(); }),
+            button("Block RAMs...", [this] { blockRams(); }),
+            button("Reload results", [this] { refreshAll(); }),
+            button("About...", [this] { showAbout(this); })};
+        for (int i = 0; i < bs.size(); ++i) grid->addWidget(bs[i], i / cols, i % cols);
+        if (!m_phone) grid->setColumnStretch(cols, 1);   // a desktop's buttons their own width; a phone's the screen's
+        v->addLayout(grid);
+        auto* steps = new QGridLayout;
+        if (!m_phone) steps->setColumnStretch(cols, 1);
+        int r = 0;
+        for (const Step& st : m_p.steps) {
+            auto* l = new QLabel(" " + st.label + ": - ");
+            l->setStyleSheet("color: #606060");
+            m_stepStatus.insert(st.id, l);
+            steps->addWidget(l, r / cols, r % cols);
+            ++r;
+        }
+        v->addLayout(steps);
+        auto* problems = new QTabWidget;   // a tab, for its count
+        problems->setDocumentMode(true);
+        problems->addTab(m_problems, "Problems");
+        v->addWidget(problems, 1);
+        return page;
+    }
+    // the sources: the tree beside the editors, or on a phone a menu above them
+    QWidget* editPage() {
+        auto* page = new QWidget;
+        auto* v = new QVBoxLayout(page);
+        v->setContentsMargins(0, 0, 0, 0);
+        auto* row = new QHBoxLayout;
+        if (m_phone) {
+            auto* box = new QComboBox;
+            box->addItem("Open a source...");
+            for (const QString& f : m_p.sources + (m_p.xdc.isEmpty() ? QStringList() : QStringList{m_p.xdc}))
+                box->addItem(QFileInfo(f).fileName(), f);
+            connect(box, &QComboBox::activated, this, [this, box](int i) {
+                if (i > 0) openFile(box->itemData(i).toString(), 0);
+                box->setCurrentIndex(0);
+            });
+            row->addWidget(box, 1);
+        } else {
+            row->addStretch(1);
+        }
+        row->addWidget(button("Save", [this] { saveCurrent(); }));
+        v->addLayout(row);
+        if (m_phone) {
+            v->addWidget(m_editors, 1);
+        } else {
+            auto* split = new QSplitter;
+            split->addWidget(m_files);
+            split->addWidget(m_editors);
+            split->setSizes({300, 1200});
+            v->addWidget(split, 1);
+        }
+        return page;
+    }
+    // a stage of the flow: its steps' buttons and states, then its tabs -- `before`, the steps' logs, `after`
+    QWidget* stagePage(const QString& stage, const QList<QPair<QWidget*, QString>>& before,
+                       const QList<QPair<QWidget*, QString>>& after) {
+        auto* page = new QWidget;
+        auto* v = new QVBoxLayout(page);
+        auto* grid = new QGridLayout;
+        QList<Step> steps;
+        for (const Step& st : m_p.steps)
+            if (stageOf(st.id) == stage) steps << st;
+        const int cols = m_phone ? 1 : 3;
+        for (int i = 0; i < steps.size(); ++i) {
+            const Step st = steps[i];
+            auto* b = button(QString(st.label).replace("&", "&&"), [this, st] { runSteps({st}); });
+            b->setToolTip(m_p.expand(st.command));
+            m_stepButton[st.id] = b;
+            auto* l = new QLabel("-");
+            l->setStyleSheet("color: #606060");
+            m_stepStatus.insert(st.id, l);
+            grid->addWidget(b, i / cols, (i % cols) * 2);
+            grid->addWidget(l, i / cols, (i % cols) * 2 + 1);
+        }
+        if (!m_phone) grid->setColumnStretch(cols * 2, 1);
+        if (!steps.isEmpty()) {
+            grid->addWidget(button("Stop", [this] { m_run.stop(); }), (steps.size() + cols - 1) / cols, 0);
+            v->addLayout(grid);
+        }
+        auto* tabs = new QTabWidget;
+        tabs->setDocumentMode(true);
+        for (const auto& [w, t] : before) tabs->addTab(w, t);
+        for (const Step& st : steps) tabs->addTab(m_logs[st.id], steps.size() == 1 ? QString("Log") : QString(st.label).replace("&", "&&"));
+        for (const auto& [w, t] : after) tabs->addTab(w, t);
+        v->addWidget(tabs, 1);
+        return page;
+    }
+
+    // ---- the project's actions
+    void runAll() {
+        QStringList left;
+        const QList<Step> steps = FlowRunner::runAllSteps(m_p, &left);
+        if (!left.isEmpty())
+            statusBar()->showMessage("Run all leaves out " + left.join(", ") + " (Settings... > Flow ticks the tools it calls)", 12000);
+        runSteps(steps);
+    }
+    void settings() { SettingsDialog(m_p.steps, m_p.settingsId(), this).exec(); }
+    // one project open at a time: this window closes when another opens
+    void newProject() {
+        NewProjectDialog d(this);
+        if (d.exec() == QDialog::Accepted && openProjectWindow(d.created)) close();
+    }
+    void openProject() {
+        QString f;
+#ifdef Q_OS_IOS
+        // the projects inside the app and in its Documents (no file system to browse)
+        QStringList names, paths;
+        for (const QString& dir : {NewProjectDialog::projectsDir(), Project::expandHome("~")}) {
+            const QDir d(dir);
+            for (const QString& n : d.entryList({"*.json"}, QDir::Files, QDir::Name)) { names << n; paths << d.filePath(n); }
+        }
+        bool ok = false;
+        const QString n = QInputDialog::getItem(this, "Open project", "Project", names, 0, false, &ok);
+        if (ok && names.indexOf(n) >= 0) f = paths[names.indexOf(n)];
+#else
+        f = QFileDialog::getOpenFileName(this, "Open project", QFileInfo(m_p.path).absolutePath(), "synthgui project (*.json)");
+#endif
+        if (!f.isEmpty() && openProjectWindow(f)) close();
+    }
+    void blockRams() {   // the routed FASM's memories: new contents without a new P&R
+        const QString fasm = m_p.expand("{fasm}");
+        if (!QFileInfo::exists(fasm)) {
+            statusBar()->showMessage("No routed FASM yet: run Place & route first", 8000);
+            return;
+        }
+        auto* w = new BramInitWindow(this, &m_p);
+        w->setAttribute(Qt::WA_DeleteOnClose);
+        w->onBitstream = [this] {
+            for (const Step& st : m_p.steps)
+                if (st.id == "bit") { runSteps({st}); return; }
+            statusBar()->showMessage("This project has no Bitstream step", 6000);
+        };
+        w->open(fasm, BramInitWindow::guessPlacement(fasm));
+        w->show();
+    }
+
     void addFile(QTreeWidgetItem* parent, const QString& f) {
         auto* it = new QTreeWidgetItem(parent, QStringList(QFileInfo(f).fileName()));
         it->setData(0, Qt::UserRole, f);
@@ -1686,6 +2100,7 @@ private:
         for (int i = 0; i < m_editors->count(); ++i) {
             if (m_editors->widget(i)->property("file").toString() == f) {
                 m_editors->setCurrentIndex(i);
+                reveal(m_editors);
                 gotoLine(qobject_cast<QPlainTextEdit*>(m_editors->widget(i)), line);
                 return;
             }
@@ -1708,6 +2123,7 @@ private:
         new HdlHighlighter(ed->document(), f.endsWith(".xdc"));
         m_editors->setCurrentIndex(m_editors->addTab(ed, QFileInfo(f).fileName()));
         m_editors->setTabToolTip(m_editors->currentIndex(), f);
+        reveal(m_editors);
         gotoLine(ed, line);
     }
     static void gotoLine(QPlainTextEdit* ed, int line) {
@@ -1757,7 +2173,7 @@ private:
     void optionsChanged() {
         m_p.applyOptions();
         for (const Step& s : m_p.steps)
-            if (m_stepAction.contains(s.id)) m_stepAction[s.id]->setToolTip(m_p.expand(s.command));
+            if (m_stepButton.contains(s.id)) m_stepButton[s.id]->setToolTip(m_p.expand(s.command));
         QString err;
         if (!m_p.saveOptions(err)) statusBar()->showMessage("options not saved: " + err, 5000);
     }
@@ -1775,10 +2191,10 @@ private:
         m_run.run(steps);
     }
     void stepStarted(const Step& s, const QString& cmd) {
+        m_ranHere.insert(s.id);
         m_curLog = m_logs.value(s.id);
         m_curLog->clear();
         showLog(s.id);
-        m_results->setCurrentWidget(m_logPanel);
         m_curLog->appendPlainText("$ " + cmd + "\n");
         setStepState(s.id, " " + s.label + ": running ", "#b07000");
     }
@@ -1794,7 +2210,7 @@ private:
     }
     void runDone(bool ok) {
         if (ok) refreshAll();
-        else m_results->setCurrentWidget(m_problems);
+        else reveal(m_problems);
         if (m_done) { auto d = m_done; m_done = nullptr; d(ok); }
     }
 
@@ -1810,7 +2226,7 @@ private:
         m_chip->load(m_p.vars["placement"], hot, summary);
         m_legend->setText(m_chip->legendHtml());
         showPath(m_pathClock->currentText());  // the overlay goes on the freshly loaded plot
-        m_results->setTabText(m_results->indexOf(m_chipPanel), "Chip (" + summary.section(',', 0, 0) + ")");
+        setPageTitle(m_chipPanel, "Chip (" + summary.section(',', 0, 0) + ")");
         refreshProblems();
     }
     void refreshArea() {
@@ -2122,12 +2538,14 @@ private:
         }
         m_path->resizeColumnsToContents();
         m_chip->drawPath(hops);
-        m_results->setTabText(m_results->indexOf(m_pathPanel), clock.isEmpty() ? "Critical path" : "Critical path (" + clock + ")");
+        setPageTitle(m_pathPanel, clock.isEmpty() ? "Critical path" : "Critical path (" + clock + ")");
     }
     void refreshProblems() {
         m_problems->clear();
         static const QRegularExpression loc("(%Error|%Warning-[A-Z]+|ERROR|CRITICAL WARNING|Warning-MAP)[^:]*:\\s*(?:([^:\\s]+\\.(?:sv|v|xdc)):(\\d+):)?(.*)");
         for (const Step& s : m_p.steps) {
+            // only what this window ran: a project opens with no problems, not the last session's
+            if (!m_ranHere.contains(s.id)) continue;
             const QStringList lines = readAll(m_p.logPath(s.id)).split('\n');
             for (const QString& ln : lines) {
                 if (!(ln.startsWith("%Error") || ln.startsWith("%Warning-MAP") || ln.startsWith("ERROR") || ln.startsWith("CRITICAL WARNING"))) continue;
@@ -2141,13 +2559,18 @@ private:
                 m_problems->addItem(it);
             }
         }
-        m_results->setTabText(m_results->indexOf(m_problems), QString("Problems (%1)").arg(m_problems->count()));
+        setPageTitle(m_problems, QString("Problems (%1)").arg(m_problems->count()));
     }
 
     Project m_p;
+    QSet<QString> m_ranHere;   // the steps run since this window opened: theirs are the problems shown
     QTreeWidget* m_files;
     QTabWidget* m_editors;
-    QTabWidget* m_results;
+    const bool m_phone = phoneLayout();
+    QTabWidget* m_pages;
+    QWidget* m_projectPage = nullptr;
+    QScrollArea* m_synthOptions;
+    QScrollArea* m_pnrOptions;
     QTableWidget* m_area;
     QTableWidget* m_timing;
     ChipView* m_chip;
@@ -2160,14 +2583,10 @@ private:
     struct PathRow { QString type, curr, total, name, cell; QPointF from, to; bool hop = false; };
     QMap<QString, QList<PathRow>> m_paths;  // clock -> its last critical-path report
     QString m_worstClock;
-    QWidget* m_logPanel;
-    QListWidget* m_logList;
-    QStackedWidget* m_logStack;
     QMap<QString, QPlainTextEdit*> m_logs;  // step id -> its page
     QPlainTextEdit* m_curLog = nullptr;     // the running step's page
-    QMap<QString, QLabel*> m_stepStatus;
-    QMap<QString, QAction*> m_stepAction;
-    QTabWidget* m_side = nullptr;
+    QMultiMap<QString, QLabel*> m_stepStatus;   // a step's state: on the Project page and on its stage's page
+    QMap<QString, QPushButton*> m_stepButton;
     std::function<void(bool)> m_done;
     FlowRunner m_run;
 };
@@ -2195,15 +2614,17 @@ int main(int argc, char** argv) {
     cl.addHelpOption();
     cl.addOption({"project", "project file (JSON)", "file"});
     cl.addOption({"screenshot", "render a view to a PNG and exit", "png"});
-    cl.addOption({"view", "view for --screenshot: chip, area, timing, log, problems, synthesis, pnr", "name", "chip"});
+    cl.addOption({"view", "view for --screenshot: chip, area, timing, log, problems, synthesis, pnr, splash, about", "name", "chip"});
     cl.addOption({"print-command", "print a step's command, the options applied, and exit", "step"});
     cl.addOption({"set-option", "turn an option on with this value, or off with an empty one, and save it in the "
                                 "project (repeatable; keys as in the project's \"options\")", "key=value"});
     cl.addOption({"log", "step whose log the log view shows (--screenshot)", "id", "pnr"});
+    cl.addOption({"repeat", "with --run: run the steps this many times in this process (each tool runs again as if new)", "n", "1"});
     cl.addOption({"work", "use this work directory instead of the project's own", "dir"});
     cl.addOption({"bram-init", "open the block RAM contents window on this routed FASM, no project needed", "fasm"});
     cl.addOption({"placement", "nextpnr placement JSON for --bram-init (names the cells); default <fasm>_placement.json", "json"});
     cl.addOption({"meminit", "ROM manifest for --bram-init (verilator --map-only-meminit); default *_meminit.json beside the FASM", "json"});
+    cl.addOption({"ios-art", "write the iOS app icon and launch-screen images (logo.h) into this asset catalog and exit", "xcassets"});
     cl.addOption({"run", "run these steps first (comma-separated ids, or all), then screenshot or exit", "steps"});
     QCommandLineOption selftestSettings("selftest-settings", "open the Settings dialog on the --project's steps (the usual ones without it), set Flow tick "
                                        "boxes (id=on|off,id=off...; keep: leave them), --screenshot it, accept it and print what is stored", "boxes|keep");
@@ -2217,27 +2638,51 @@ int main(int argc, char** argv) {
     selftest.setFlags(QCommandLineOption::HiddenFromHelp);
     cl.addOption(selftest);
     cl.process(app);
+    if (cl.isSet("ios-art")) {  // scripts/ios-art.sh
+        const QString d = cl.value("ios-art");
+        bool ok = logo::icon(1024).save(d + "/AppIcon.appiconset/icon-1024.png")
+               && logo::backgroundImage().save(d + "/LaunchBackground.imageset/background.png");
+        for (int s : {1, 2, 3}) ok = logo::chipImage(220 * s).save(d + QString("/LaunchLogo.imageset/logo@%1x.png").arg(s)) && ok;
+        if (!ok) fprintf(stderr, "synthgui: cannot write the art into %s\n", qPrintable(d));
+        return ok ? 0 : 1;
+    }
+    if (cl.isSet("screenshot") && (cl.value("view") == "splash" || cl.value("view") == "about")) {  // no project needed
+        QWidget* w = nullptr;
+        if (cl.value("view") == "splash") w = new Splash;
+        else {
+            QTimer::singleShot(300, [&] {
+                for (QWidget* t : QApplication::topLevelWidgets())
+                    if (auto* d = qobject_cast<QDialog*>(t); d && d->isVisible()) { d->grab().save(cl.value("screenshot")); d->reject(); }
+            });
+            showAbout(nullptr);
+            return 0;
+        }
+        w->show();
+        QTimer::singleShot(300, [&] { w->grab().save(cl.value("screenshot")); app.quit(); });
+        return app.exec();
+    }
     if (cl.isSet("work")) Project::workOverride = QDir(cl.value("work")).absoluteFilePath(".");
     if (cl.isSet("selftest-settings")) {  // drive the Settings dialog without a user
         QList<Step> steps;
+        QString project;
         if (cl.isSet("project")) {
             Project p;
             QString err;
-            if (p.load(cl.value("project"), err)) steps = p.steps;
+            if (p.load(cl.value("project"), err)) { steps = p.steps; project = p.settingsId(); }
             else std::fprintf(stderr, "synthgui: %s\n", qPrintable(err));
         }
-        SettingsDialog d(steps);
+        SettingsDialog d(steps, project);
         const QString v = cl.value("selftest-settings");
         if (v != "keep")
             for (const QString& kv : v.split(',', Qt::SkipEmptyParts)) {
                 const QStringList p = kv.split('=');
-                if (d.m_boxes.contains(p.value(0))) d.m_boxes[p.value(0)]->setChecked(p.value(1) == "on");
+                if (d.m_flow->m_boxes.contains(p.value(0))) d.m_flow->m_boxes[p.value(0)]->setChecked(p.value(1) == "on");
                 else std::fprintf(stderr, "synthgui: the Flow tab has no step %s\n", qPrintable(p.value(0)));
             }
         if (cl.isSet("screenshot")) { d.show(); app.processEvents(); d.grab().save(cl.value("screenshot")); }
         d.save();
-        for (const Step& st : d.m_steps)
-            std::printf("flow/runAll/%s=%d\n", qPrintable(st.id), runAllStep(st.id, st.nonvolatile) ? 1 : 0);
+        for (const Step& st : d.m_flow->m_steps)
+            std::printf("%s=%d\n", qPrintable(runAllKey(d.m_flow->m_project, st.id)), runAllStep(d.m_flow->m_project, st) ? 1 : 0);
         return 0;
     }
     if (cl.isSet("bram-init")) {   // the block RAM contents window on its own
@@ -2253,6 +2698,11 @@ int main(int argc, char** argv) {
         if (cl.isSet("screenshot")) QTimer::singleShot(500, [&] { w.grab().save(cl.value("screenshot")); app.quit(); });
         return app.exec();
     }
+#ifdef Q_OS_IOS
+    // windows and dialogs are sized for a desktop: on a phone or tablet each fills the screen
+    static FitScreen fit;
+    app.installEventFilter(&fit);
+#endif
     Project p;
     QString err;
     QString file = cl.value("project");
@@ -2266,6 +2716,14 @@ int main(int argc, char** argv) {
         file = d.created;
         if (cl.isSet("screenshot")) return 0;
     }
+#ifdef Q_OS_IOS
+    // no desktop to start from with a project's path: the first project inside the app (scripts/ios-data.cmake)
+    if (file.isEmpty()) {
+        const QDir pd(NewProjectDialog::projectsDir());
+        const QStringList bundled = pd.entryList({"*.json"}, QDir::Files, QDir::Name);
+        if (!bundled.isEmpty()) file = pd.filePath(bundled.first());
+    }
+#endif
     if (file.isEmpty()) {
         if (cl.isSet("run") || cl.isSet("screenshot")) {
             QMessageBox::critical(nullptr, "synthgui", "--run and --screenshot need --project p.json");
@@ -2299,7 +2757,16 @@ int main(int argc, char** argv) {
     if (cl.isSet("run")) {
         w.show();
         int rc = 0;
-        QTimer::singleShot(0, [&] { w.runThen(cl.value("run").split(','), [&](bool ok) { rc = ok ? 0 : 1; shoot(); }); });
+        int left = qMax(1, cl.value("repeat").toInt());
+        std::function<void(bool)> round = [&](bool ok) {
+            if (ok && --left > 0) {
+                QTimer::singleShot(0, [&] { w.runThen(cl.value("run").split(','), round); });
+                return;
+            }
+            rc = ok ? 0 : 1;
+            shoot();
+        };
+        QTimer::singleShot(0, [&] { w.runThen(cl.value("run").split(','), round); });
         app.exec();
         return rc;
     }
@@ -2316,18 +2783,28 @@ int main(int argc, char** argv) {
         });
         return app.exec();
     }
+    // the splash: over the window, as synthgui starts for a user (not for --run, --screenshot or the self-tests). On iOS
+    // the window would cover it, one window being on the screen at a time: there the window comes when it closes
+    auto* splash = new Splash;
+#ifdef Q_OS_IOS
+    QObject::connect(splash, &QObject::destroyed, &w, [&w] { QTimer::singleShot(0, &w, [&w] { w.show(); }); });
+#else
     w.show();
+#endif
+    splash->show();
+    splash->raise();
     return app.exec();
 }
 
-void openProjectWindow(const QString& file) {
+bool openProjectWindow(const QString& file) {
     Project p;
     QString err;
     if (!p.load(file, err)) {
         QMessageBox::critical(nullptr, "synthgui", err);
-        return;
+        return false;
     }
     auto* w = new MainWindow(p);
     w->setAttribute(Qt::WA_DeleteOnClose);
     w->show();
+    return true;
 }

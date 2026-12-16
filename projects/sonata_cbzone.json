@@ -65,12 +65,13 @@
     {
       "command": "mkdir -p {work}/lvs && {tileverilog} --fasm {fasm} --db {prjxray_db}/{family} --device {device} --xdc {xdc} --part {part} --out {work}/lvs/fabric.v --model-out {work}/lvs/tile_model.v && {tileverilog} --fasm {fasm} --db {prjxray_db}/{family} --device {device} --xdc {xdc} --part {part} --placement {placement} --gold-json {json} --out {work}/lvs/fabric_named.v && {lvs_equiv} --gold {json} --gold-top {top} --gate {work}/lvs/fabric.v --gate-top fabric --placement {placement} --db {prjxray_db}/{family} --device {device} --quiet",
       "id": "lvs",
-      "label": "LVS"
+      "label": "LVS",
+      "run_all": false
     },
     {
       "id": "image",
       "label": "Program image",
-      "command": "sh {srcdir}/sw/lanes.sh {program} {work}/image && @bram-init --fasm {fasm} --placement {placement} --meminit {meminit} --rom u_ram.mem_lane0_inst={work}/image/lane0.hex --rom u_ram.mem_lane1_inst={work}/image/lane1.hex --rom u_ram.mem_lane2_inst={work}/image/lane2.hex --rom u_ram.mem_lane3_inst={work}/image/lane3.hex --rom u_ram.mem_lane4_inst={work}/image/lane4.hex --rom u_ram.mem_lane5_inst={work}/image/lane5.hex --rom u_ram.mem_lane6_inst={work}/image/lane6.hex --rom u_ram.mem_lane7_inst={work}/image/lane7.hex --out {fasm}"
+      "command": "@bram-init --fasm {fasm} --placement {placement} --meminit {meminit} --rom u_ram.mem_lane0_inst={program}#0 --rom u_ram.mem_lane1_inst={program}#1 --rom u_ram.mem_lane2_inst={program}#2 --rom u_ram.mem_lane3_inst={program}#3 --rom u_ram.mem_lane4_inst={program}#4 --rom u_ram.mem_lane5_inst={program}#5 --rom u_ram.mem_lane6_inst={program}#6 --rom u_ram.mem_lane7_inst={program}#7 --out {fasm}"
     },
     {
       "command": "{fasm2frames} --part {part} --db-root {prjxray_db}/{family} {fasm} {work}/{top}.frames && {frames2bit} --part_file {prjxray_db}/{family}/{part}/part.yaml --part_name {part} --frm_file {work}/{top}.frames --output_file {bit}",

@@ -8,7 +8,7 @@
 #
 # ONE PROGRAM, as on Windows and macOS: when scripts/tool-objects.sh has made build-deps/toolobjs/, the third-party tools
 # (Verilator, nextpnr-himbaechel, OpenSTA, openFPGALoader, xc7frames2bit, tileverilog, lvs_equiv) are linked into
-# bin/synthgui (SYNTHGUI_STATIC_TOOLS, tools/embedded/) and the flow starts each as synthgui --tool NAME. The package
+# bin/synthgui (SYNTHGUI_STATIC_TOOLS, tools/embedded/) and the flow runs each on a thread of synthgui. The package
 # then holds their data only: Verilator's and openFPGALoader's share/, and the chip databases in share/himbaechel/,
 # where nextpnr looks (share/ above its executable, now synthgui's).
 #

@@ -65,7 +65,7 @@ env:
     libxcb-xinput-dev libxcb-xkb-dev libxcb-util-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev
     libfreetype-dev libbz2-dev liblzma-dev libzstd-dev libusb-1.0-0-dev libftdi1-dev libhidapi-dev libudev-dev patchelf
   QUICK: >-
-    sonata_johnson sonata_telegraph sonata_lcd sonata_bramtest sonata_hyperram
+    sonata_johnson sonata_telegraph sonata_lcd sonata_bramtest sonata_hyperram sonata_joystick sonata_snake
     johnson counter vc707_calc vc707_bramtest vc707_ledtest vc707_flashprobe vc707_bpi_bridge vc707_routethru
   # vc707_ethmin is with the long designs because nextpnr's placer had not finished it after 48 minutes on a runner (the other
   # Virtex-7 projects take 10 to 90 seconds); it comes back to QUICK when that is understood

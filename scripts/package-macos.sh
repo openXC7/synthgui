@@ -13,7 +13,7 @@
 #
 # ONE PROGRAM, as on Windows and Linux: when scripts/tool-objects.sh has made build-deps/toolobjs/, the third-party
 # tools (Verilator, nextpnr-himbaechel, OpenSTA, openFPGALoader, xc7frames2bit, tileverilog, lvs_equiv) are linked into
-# Contents/MacOS/synthgui (SYNTHGUI_STATIC_TOOLS, tools/embedded/), the flow starts each as synthgui --tool NAME, and
+# Contents/MacOS/synthgui (SYNTHGUI_STATIC_TOOLS, tools/embedded/), the flow runs each on a thread of synthgui, and
 # the bundle has one executable to sign; macdeployqt brings the libraries they load (Boost, Tcl, libusb, libftdi,
 # hidapi) into Contents/Frameworks with Qt's. Their data goes into Contents/Resources/{build-deps,deps} as the checkout
 # has it beside build/, and the chip databases into Contents/share/himbaechel/, where nextpnr looks (share/ above its

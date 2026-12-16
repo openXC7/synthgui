@@ -2,6 +2,7 @@ build/
 shots/
 build.cmake.log
 build-deps/
+build-ios/
 build-release/
 __pycache__/
 ci-work/
