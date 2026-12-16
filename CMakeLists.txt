@@ -95,7 +95,10 @@ if(IOS)
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon"
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "uk.kimmitt.synthgui"
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
-        XCODE_ATTRIBUTE_ENABLE_BITCODE NO)
+        XCODE_ATTRIBUTE_ENABLE_BITCODE NO
+        # the dSYM where an archive collects it: CMake fixes CONFIGURATION_BUILD_DIR, so it was left in Release-iphoneos/
+        # and the archive had none ("did not include a dSYM"). SYMROOT is the archive's own BuildProductsPath there
+        XCODE_ATTRIBUTE_DWARF_DSYM_FOLDER_PATH "$(SYMROOT)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)")
     # the checkout's files the flow reads, inside the app (scripts/ios-data.cmake): xc7/, the projects, their devices'
     # prjxray-db and nextpnr chip databases, Verilator's include/, Tcl's script library (for sta)
     set(SYNTHGUI_IOS_PROJECTS "sonata_johnson;sonata_bramtest;sonata_joystick;sonata_snake;sonata_cbzone" CACHE STRING "projects/*.json to put in the iOS app")
