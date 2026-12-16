@@ -19,8 +19,28 @@ int errno;
 FILE *stdin = (FILE *)1, *stdout = (FILE *)2, *stderr = (FILE *)3;
 
 /* ---- memory and strings */
-void *memset(void *d, int c, size_t n) { unsigned char *p = d; while (n--) *p++ = (unsigned char)c; return d; }
-void *memcpy(void *d, const void *s, size_t n) { unsigned char *p = d; const unsigned char *q = s; while (n--) *p++ = *q++; return d; }
+/* memset and memcpy a 64-bit word at a time where both ends allow it (GNU Chess copies 4 KB boards); the compiler
+ * must not turn these loops back into calls of themselves */
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void *memset(void *d, int c, size_t n) {
+    unsigned char *p = d;
+    while (n && ((uintptr_t)p & 7)) { *p++ = (unsigned char)c; n--; }
+    uint64_t w = 0x0101010101010101ull * (unsigned char)c;
+    for (; n >= 8; n -= 8, p += 8) *(uint64_t *)p = w;
+    while (n--) *p++ = (unsigned char)c;
+    return d;
+}
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void *memcpy(void *d, const void *s, size_t n) {
+    unsigned char *p = d;
+    const unsigned char *q = s;
+    if ((((uintptr_t)p ^ (uintptr_t)q) & 7) == 0) {
+        while (n && ((uintptr_t)p & 7)) { *p++ = *q++; n--; }
+        for (; n >= 8; n -= 8, p += 8, q += 8) *(uint64_t *)p = *(const uint64_t *)q;
+    }
+    while (n--) *p++ = *q++;
+    return d;
+}
 void *memmove(void *d, const void *s, size_t n) {
     unsigned char *p = d; const unsigned char *q = s;
     if (p < q) while (n--) *p++ = *q++;
@@ -272,6 +292,7 @@ struct tm *localtime(const time_t *t) { static struct tm tm; (void)t; return &tm
 FILE *fopen(const char *p, const char *m) { (void)p; (void)m; errno = ENOENT; return 0; }
 int fclose(FILE *f) { (void)f; return 0; }
 char *fgets(char *b, int n, FILE *f) { (void)b; (void)n; (void)f; return 0; }
+int feof(FILE *f) { (void)f; return 1; }
 size_t fread(void *p, size_t a, size_t b, FILE *f) { (void)p; (void)a; (void)b; (void)f; return 0; }
 size_t fwrite(const void *p, size_t a, size_t b, FILE *f) { (void)p; (void)f; return a * b; }
 int fseek(FILE *f, long o, int w) { (void)f; (void)o; (void)w; return -1; }

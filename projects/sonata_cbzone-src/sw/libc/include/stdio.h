@@ -20,6 +20,7 @@ int fflush(FILE *);
 FILE *fopen(const char *, const char *);
 int fclose(FILE *);
 char *fgets(char *, int, FILE *);
+int feof(FILE *);
 size_t fread(void *, size_t, size_t, FILE *);
 size_t fwrite(const void *, size_t, size_t, FILE *);
 int fseek(FILE *, long, int);

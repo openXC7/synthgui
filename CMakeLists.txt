@@ -101,7 +101,7 @@ if(IOS)
         XCODE_ATTRIBUTE_DWARF_DSYM_FOLDER_PATH "$(SYMROOT)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)")
     # the checkout's files the flow reads, inside the app (scripts/ios-data.cmake): xc7/, the projects, their devices'
     # prjxray-db and nextpnr chip databases, Verilator's include/, Tcl's script library (for sta)
-    set(SYNTHGUI_IOS_PROJECTS "sonata_johnson;sonata_bramtest;sonata_joystick;sonata_snake;sonata_cbzone" CACHE STRING "projects/*.json to put in the iOS app")
+    set(SYNTHGUI_IOS_PROJECTS "sonata_johnson;sonata_bramtest;sonata_joystick;sonata_snake;sonata_cbzone;sonata_chess" CACHE STRING "projects/*.json to put in the iOS app")
     set(SYNTHGUI_IOS_DEVICES "xc7a50t" CACHE STRING "devices whose prjxray-db and chip database go in the iOS app")
     set(SYNTHGUI_IOS_CHIPDBS "${CMAKE_SOURCE_DIR}/build-deps/nextpnr/share" CACHE PATH "nextpnr's share/ with himbaechel/xilinx/chipdb-*.bin")
     set(ios_tcl "")

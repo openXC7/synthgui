@@ -1,0 +1,5 @@
+// sonata: the C library of the Sonata programs (sw/libc) has C declarations only
+#pragma once
+extern "C" {
+#include <string.h>
+}

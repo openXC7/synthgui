@@ -1,6 +1,7 @@
-# view.py BUFFER OUT.png: the simulated LCD picture from fb.hex and palette.hex (a viewing aid, not part of any build)
+# view.py BUFFER OUT.png [FB.hex]: the simulated LCD picture from fb.hex (or FB.hex: a shot) and palette.hex (a viewing
+# aid, not part of any build)
 import sys, zlib, struct
-words = [l.strip() for l in open('fb.hex') if l.strip() and not l.startswith('//')]
+words = [l.strip() for l in open(sys.argv[3] if len(sys.argv) > 3 else 'fb.hex') if l.strip() and not l.startswith('//')]
 pal = [int(l, 16) for l in open('palette.hex') if l.strip()]
 buf = int(sys.argv[1]); rows = []
 for y in range(128):

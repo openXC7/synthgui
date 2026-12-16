@@ -14,6 +14,28 @@ module tb;
     if (dut.u_core.tr_valid && ntr < `TRACE) begin ntr++; $display("retire %h %h", dut.u_core.tr_pc, dut.u_core.tr_insn); end
     if (dut.u_core.tr_trap) $display("TRAP cause %h epc %h tval %h", dut.u_core.tr_cause, dut.u_core.tr_epc, dut.u_core.tr_tval);
   end
+`ifdef SONATA_UART
+  // what the program writes to the UART's transmit register, on the console
+  always @(posedge clk) if (dut.u_uart.sel && dut.u_uart.we && dut.u_uart.addr == 3'd0) $write("%c", dut.u_uart.wdata);
+`endif
+`ifdef DONE_LEDS
+  // a test program says it has finished with this pattern on the LEDs (chess_test: 5a)
+  always @(posedge clk) if (led == `DONE_LEDS) begin
+    $display("done at %0d cycles", $time / 40);
+    $finish;
+  end
+`endif
+`ifdef PROFILE
+  // every PROFILE cycles, the program counter of the instruction retiring then (or next): a profile, by function with
+  // the program's symbols (riscv64-elf-nm)
+  longint pcount = 0;
+  logic psample = 0;
+  always @(posedge clk) begin
+    pcount <= pcount + 1;
+    if (pcount % `PROFILE == 0) psample <= 1;
+    if (psample && dut.u_core.tr_valid) begin $display("pc %h", dut.u_core.tr_pc); psample <= 0; end
+  end
+`endif
 `ifdef FRAMESTATS
   // each frame the LCD starts: the lit pixels of the buffer it is about to send
   integer lit, w, n;
@@ -21,6 +43,28 @@ module tb;
     lit = 0;
     for (w = 0; w < 1280; w++) for (n = 0; n < 16; n++) if (dut.u_fb.mem[{dut.show_next, w[10:0]}][n*4 +: 4] != 0) lit++;
     $display("frame %0d buffer %0d lit %0d", dut.frames, dut.show_next, lit);
+  end
+`endif
+`ifdef NAV_SCRIPT
+  // the joystick from a script, a command a line: "CYCLE nav HEX" sets navSw (active low: 1f is nothing pressed;
+  // sonata_board.v turns the stick a quarter: 1b the press, 0f up, 1e down, 1d left, 17 right), "CYCLE shot N" writes the framebuffer to shotN.hex
+  integer sf, sc, at, val;
+  reg [8*8-1:0] cmd;
+  longint now = 0;
+  always @(posedge clk) now <= now + 1;
+  initial begin
+    sf = $fopen(`NAV_SCRIPT, "r");
+    while (sf != 0 && !$feof(sf)) begin
+      sc = $fscanf(sf, "%d %s %h\n", at, cmd, val);
+      if (sc == 3) begin
+        while (now < at) @(posedge clk);
+        if (cmd == "nav") nav = val[4:0];
+        else if (cmd == "shot") begin
+          $writememh($sformatf("shot%0d.hex", val), dut.u_fb.mem);
+          $display("shot %0d at %0d: buffer %0d", val, at, dut.show);
+        end
+      end
+    end
   end
 `endif
   initial begin

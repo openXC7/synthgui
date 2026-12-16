@@ -3,3 +3,5 @@ obj-*/
 *.log
 fb.hex
 palette.hex
+shot*.hex
+*.nav
