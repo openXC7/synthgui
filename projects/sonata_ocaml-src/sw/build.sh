@@ -5,7 +5,7 @@
 #
 # The program is compiled with -nopervasives against the 4.14.2 runtime's primitive table with vm_io_read and
 # vm_io_write appended, which is the numbering the processor's C_CALL arms use.  NAME=x writes x_code.hex and
-# x_data.hex in place of ocaml_*.
+# x_data.hex in place of ocaml_*.  SPLIT=n divides the code (below).
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 OCAMLC=${OCAMLC:-/usr/local/bin/ocamlc}
@@ -26,3 +26,11 @@ cp "$PROG" "$BUILD/$base.ml"
 
 [ "$BUILD/mkimage" -nt "$HERE/mkimage.ml" ] || (cd "$BUILD" && cp "$HERE/mkimage.ml" . && "$OCAMLC" mkimage.ml -o mkimage)
 "$OCAMLRUN" "$BUILD/mkimage" "$BUILD/$base.bc" "$HERE/../${NAME}_code.hex" "$HERE/../${NAME}_data.hex"
+# SPLIT=n: the code as two files, the first n words in NAME_code.hex and the rest in NAME_code_hi.hex (the design's
+# CODE_RAM build holds its code in two memories)
+if [ -n "$SPLIT" ]; then
+  c="$HERE/../${NAME}_code.hex"
+  tail -n +$((SPLIT + 1)) "$c" > "$HERE/../${NAME}_code_hi.hex"
+  [ -s "$HERE/../${NAME}_code_hi.hex" ] || echo 00000000 > "$HERE/../${NAME}_code_hi.hex"
+  head -n "$SPLIT" "$c" > "$c.tmp" && mv "$c.tmp" "$c"
+fi

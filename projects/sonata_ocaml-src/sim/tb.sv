@@ -9,7 +9,11 @@ module tb;
   wire [7:0] led;
   wire a, b, c, d, e, f;
   always #20 clk = ~clk;
-  ocaml_sonata #(.CODE_HEX(`CODE_HEX), .DATA_HEX(`DATA_HEX), .LCD_HZ(25_000)) dut (
+  ocaml_sonata #(.CODE_HEX(`CODE_HEX), .DATA_HEX(`DATA_HEX), .LCD_HZ(25_000)
+`ifdef DUT_PARAMS
+      , `DUT_PARAMS
+`endif
+  ) dut (
       .mainClk(clk), .nrst, .navSw(nav), .usrLed(led),
       .lcd_rst(a), .lcd_dc(b), .lcd_copi(c), .lcd_clk(d), .lcd_cs(e), .lcd_backlight(f));
   longint now = 0;
@@ -17,17 +21,27 @@ module tb;
 
   task automatic shot(input string name);
     integer fd, x, y;
-    logic [15:0] p;
+    logic [15:0] p, idx;
     fd = $fopen(name, "wb");
     $fwrite(fd, "P6\n160 128\n255\n");
     for (y = 0; y < 128; y++) for (x = 0; x < 160; x++) begin
-      p = dut.palette[dut.fb[{dut.show, y[6:0], x[7:0]}]];
+      idx = dut.FB_DOUBLE ? {dut.show, y[6:0], x[7:0]} : {1'b0, y[6:0], x[7:0]};
+      p = dut.palette[dut.fb[idx]];
       $fwrite(fd, "%c%c%c", {p[15:11], p[15:13]}, {p[10:5], p[10:9]}, {p[4:0], p[4:2]});
     end
     $fclose(fd);
   endtask
 
   always @(posedge clk) if (dut.putc_valid) $write("%c", dut.putc_char);
+  // TEXT_ECHO: characters drawn with I/O 11 above row 72 (a program's own terminal), a line break where one starts
+  // at the left edge
+`ifdef TEXT_ECHO
+  always @(posedge clk)
+    if (dut.io == 3'd1 && dut.engine_free && dut.a0 == 11 && dut.cy < 72) begin
+      if (dut.cx == 0) $write("\n");
+      $write("%c", dut.a1[7:0]);
+    end
+`endif
   logic [7:0] led_was = 0;
   always @(posedge clk) begin
     if (led != led_was && `SHOW_LEDS) $display("[%0d] LEDs %02h", now, led);

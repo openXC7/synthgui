@@ -20,6 +20,7 @@ A press goes back to the menu.
 | `vm/` | the processor, `ocaml4142_vm_rtl.sv` with its two headers, from the bytecode repository (branch `synthesis`, commit 4bc167f), unchanged |
 | `fpu/` | the FPU from the same commit (`fpga/fpu-rtl`): `fpu_hardfloat.v` and `recode64.v`, and `hardfloat.v`, Berkeley HardFloat's cores as Rocket generates them (BSD licence, The Regents of the University of California: see github.com/ucb-bar/berkeley-hardfloat) |
 | `sw/demo.ml` | the demo, compiled with `-nopervasives`: everything it uses is declared at its head |
+| `sw/mlc.ml` | the mini-ML compiler, typed with the joystick (below) |
 | `sw/build.sh` | a program as the two ROMs, `ocaml_code.hex` and `ocaml_data.hex` |
 | `sw/mkimage.ml` | the tool that lays a bytecode executable out as those ROMs, from the bytecode repository's `tools/bc2image.ml` |
 | `sim/` | Verilator simulation with a scripted joystick and screenshots (`run.sh`, `tb.sv`) |
@@ -40,6 +41,33 @@ routed, the project's image step puts the two files into the block RAMs and the 
 seconds.  Room: 8K words of bytecode, 2K words of constants and globals (the demo uses 2.5K and 0.3K), a heap of
 16K words in two halves and a stack of 8K words.
 
+## The mini-ML compiler
+
+`projects/sonata_mlc.json` is a second build of the same design that runs the bytecode repository's mini-ML compiler
+(`io/comp.ml`) on the board.  A phrase typed on an on-screen keyboard is compiled, when RETURN is pressed, to bytecode
+beside the compiler's own code, run, and its type and value shown on the 9-line terminal above the keyboard:
+
+    # let rec fib n = if n < 2 then n else fib (n-1) + fib (n-2)
+    val fib : int -> int = <fun>
+    # fib 20
+    - : int = 6765
+
+`sw/mlc.ml` is `comp.ml` without its network, RAM disk, files and image building, with the UART replaced by the LCD
+terminal and the keyboard as its main loop; the parser, type inference, pattern matching and code generator are
+unchanged.  It does not compile itself here: the whole compiler is 56K words of code and compiling itself needs a heap of 256K words, the VC707's
+memory.  The keyboard has two pages, letters and symbols, and ML's words (`let`, `rec`, `fun`, `->`, `match`, `::`,
+...), and LAST types the previous line again.  A push moves the highlight, a press types the key.
+
+The build differs in its parameters only: `CODE_RAM` makes the code memory writable from the I/O space (0x200000 up, a
+byte per address, and the program's length at 0x100c, as in the ethmin core), 36K words of it in two memories of
+32K and 4K; one frame buffer (`FB_DOUBLE` 0); 4K words of constants, globals and stack.  It takes 72 of the 75
+RAMB36.  The compiler is 34,231 words, which leaves 2.6K words for what it compiles (it never reclaims code).
+
+    NAME=mlc SPLIT=32768 sw/build.sh sw/mlc.ml         # mlc_code.hex, mlc_code_hi.hex, mlc_data.hex
+
+Simulated with `DUT_PARAMS` set to the project's parameters (see `sim/run.sh`); `sim/mlc1.nav` and `sim/mlc2.nav`
+type the examples above.
+
 ## Simulation
 
     sim/run.sh                                  # the demo for 2M cycles; end.ppm is the screen
@@ -52,4 +80,5 @@ cycles), so hold a push for longer than that.  What it prints appears on the con
 
 ## Resources
 
-On the xc7a50t: about 22,000 LUTs, 47 RAMB36 and 22 DSP48E1, at 25 MHz (synthesis estimates 79 MHz).
+On the xc7a50t: about 22,000 LUTs, 47 RAMB36 and 22 DSP48E1, at 25 MHz (synthesis estimates 79 MHz).  The compiler
+build: 72 RAMB36, 25 MHz with timing met (43 MHz after place and route).

@@ -25,6 +25,11 @@
 //   11   w: a character at the cursor, which moves on 8
 //   12   r: the clock in Hz
 //   16 + i  w: palette entry i, RGB565
+// With CODE_RAM set, the code memory is a RAM that the program can write, as the ethmin core's is, so a compiler
+// running on the processor can put the code it compiles beside its own and run it:
+//   0x100c  r/w the program's length in words: a fetch at or past it is out of range
+//   0x200000 + 4w + b  r/w byte b of code word w; a write of byte 3 writes the word, with the bytes 0..2 written
+//                      just before it
 // caml_ml_output_char draws at the cursor too, as a console: 20 columns of the 8x8 font, '\n' moving to the next
 // line (clearing it, unless there is no paper) and wrapping from the bottom to the top, '\f' clearing the screen.
 // A plot, rectangle or character waits for the engine, so a program never sees it busy.
@@ -33,7 +38,11 @@ module ocaml_sonata #(
     parameter int unsigned CLK_HZ = 25_000_000,
     parameter              CODE_HEX = "ocaml_code.hex",
     parameter              DATA_HEX = "ocaml_data.hex",
+    parameter              CODE_HI_HEX = "",               // with CODE_RAM: code words from 32K up
     parameter int          CODE_AW = 13,   // 8K words of bytecode
+    parameter int          CODE_WORDS = 2**CODE_AW,
+    parameter bit          CODE_RAM = 1'b0,        // the program can write its code memory (above); CODE_WORDS > 32K
+    parameter bit          FB_DOUBLE = 1'b1,       // two frame buffers, or one (buffer numbers are then ignored)
     parameter int          DATA_AW = 11,   // 2K words of constants and globals
     parameter int          STACK_AW = 13,
     parameter int          HEAP_AW = 14,   // two semi-spaces of 8K words
@@ -59,9 +68,21 @@ module ocaml_sonata #(
   always_ff @(posedge clk) sys_rst <= rst;
 
   // ------------------------------------------------------------------ the ROMs
-  logic [31:0] code_rom [2**CODE_AW];
+  // With CODE_RAM the code is two memories, 32K words (32 block RAMs a bit wide) and the rest (a few more, 9 bits
+  // wide), as one of CODE_WORDS would be mapped to the next power of two; CODE_HEX holds the first 32K words then
+  // and CODE_HI_HEX the rest.  The memories a build does not use are a word each and are swept away.
+  localparam int HI_WORDS = CODE_RAM ? CODE_WORDS - 32768 : 1;
+  localparam int HI_AW = HI_WORDS > 1 ? $clog2(HI_WORDS) : 1;
+  logic [31:0] code_rom [CODE_RAM ? 1 : CODE_WORDS];
+  logic [31:0] code_lo [CODE_RAM ? 32768 : 1];
+  logic [31:0] code_hi [HI_WORDS];
   logic [31:0] data_rom [2**DATA_AW];
-  initial $readmemh(CODE_HEX, code_rom);
+  if (CODE_RAM) begin : g_code_init
+    initial $readmemh(CODE_HEX, code_lo);
+    initial $readmemh(CODE_HI_HEX, code_hi);
+  end else begin : g_rom_init
+    initial $readmemh(CODE_HEX, code_rom);
+  end
   initial $readmemh(DATA_HEX, data_rom);
 
   // ------------------------------------------------------------------ loading the image
@@ -71,6 +92,8 @@ module ocaml_sonata #(
   logic [DATA_AW-1:0] d_addr, ld_n;
   logic [31:0]        d_q;
   logic [31:0]        heap_words, globals_words, code_words;
+  logic               pw_set;            // 0x100c written: the program's length becomes pw_val
+  logic [31:0]        pw_val;
   logic               ld_we, ld_glob, vm_rst;
   logic [HEAP_AW-1:0] ld_addr;
   always_ff @(posedge clk) d_q <= data_rom[d_addr];
@@ -103,7 +126,7 @@ module ocaml_sonata #(
           if (ld_n != 0) begin ld_we <= 1'b1; ld_glob <= 1'b1; ld_addr <= HEAP_AW'(ld_n - 1'b1); end
           d_addr <= d_addr + 1'b1; ld_n <= ld_n + 1'b1;
         end
-      default: ;
+      default: if (pw_set) code_words <= pw_val;
     endcase
   end
   logic [31:0] ld_data;
@@ -125,11 +148,39 @@ module ocaml_sonata #(
   logic        code_q_valid, code_in_range;
   wire         code_valid = code_q_valid && code_q_pc == pc;
   wire [23:0]  fetch_pc = code_valid ? pc + 24'd1 : pc;
+  // With CODE_RAM, a second port for the I/O space: a word read each cycle at cb_addr, and a word written.
+  logic [CODE_AW-1:0] cb_addr;
+  logic [31:0]        cb_q, cb_wd;
+  logic               cb_we;
+  if (CODE_RAM) begin : g_code_ram
+    logic [31:0] q_lo, q_hi, b_lo, b_hi;
+    logic        q_sel, b_sel;
+    // the port's read and write addresses are the same wire, so the mapper puts them on one block RAM port
+    wire [14:0]       lo_a = cb_addr[14:0];
+    wire [HI_AW-1:0]  hi_a = cb_addr[HI_AW-1:0];
+    wire              lo_we = cb_we && !cb_addr[15], hi_we = cb_we && cb_addr[15];
+    always_ff @(posedge clk) begin
+      q_lo <= code_lo[fetch_pc[14:0]];
+      q_sel <= fetch_pc[15];
+      if (lo_we) code_lo[lo_a] <= cb_wd;
+      b_lo <= code_lo[lo_a];
+      b_sel <= cb_addr[15];
+    end
+    always_ff @(posedge clk) begin
+      q_hi <= code_hi[fetch_pc[HI_AW-1:0]];
+      if (hi_we) code_hi[hi_a] <= cb_wd;
+      b_hi <= code_hi[hi_a];
+    end
+    assign code_q = q_sel ? q_hi : q_lo;
+    assign cb_q = b_sel ? b_hi : b_lo;
+  end else begin : g_code_rom
+    always_ff @(posedge clk) code_q <= code_rom[fetch_pc[CODE_AW-1:0]];
+    assign cb_q = '0;
+  end
   always_ff @(posedge clk) begin
-    code_q        <= code_rom[fetch_pc[CODE_AW-1:0]];
     code_q_pc     <= fetch_pc;
     code_q_valid  <= !vm_rst;
-    code_in_range <= fetch_pc < code_words[23:0];
+    code_in_range <= fetch_pc < code_words[23:0] && fetch_pc < 24'(CODE_WORDS);
   end
 
   ocaml4142_vm_rtl #(
@@ -169,14 +220,15 @@ module ocaml_sonata #(
   logic       show, show_next, draw_buf;
   logic [29:0] frames;
   logic [15:0] palette [16];
-  logic [3:0]  fb [2**16];
+  localparam int FB_AW = FB_DOUBLE ? 16 : 15;
+  logic [3:0]  fb [2**FB_AW];
   logic [3:0]  fb_q;
   logic        fb_we;
   logic [15:0] fb_wa;
   logic [3:0]  fb_wd;
   always_ff @(posedge clk) begin
-    if (fb_we) fb[fb_wa] <= fb_wd;
-    fb_q <= fb[{show, py, px}];
+    if (fb_we) fb[fb_wa[FB_AW-1:0]] <= fb_wd;
+    fb_q <= fb[FB_AW'({show, py, px})];
   end
   lcd_stream #(.CLK_HZ(LCD_HZ)) lcd (
       .clk, .rst, .x(px), .y(py), .pixel(palette[fb_q]), .frame,
@@ -218,14 +270,19 @@ module ocaml_sonata #(
   logic [14:0] ms_div;
   logic [29:0] ms;
   logic [7:0]  led_r;
-  typedef enum logic [2:0] {IO_IDLE, IO_ENGINE, IO_CURSOR, IO_FP_WAIT, IO_DONE} iostate_t;
+  typedef enum logic [2:0] {IO_IDLE, IO_ENGINE, IO_CURSOR, IO_FP_WAIT, IO_CODE_A, IO_CODE_Q, IO_DONE} iostate_t;
   iostate_t    io;
   wire         io_new = trap_valid && io == IO_IDLE;
   wire [31:0]  a0 = trap_arg0[31:0], a1 = trap_arg1[31:0];
+  wire         a0_code = CODE_RAM && a0 >= 32'h200000 && a0 < 32'h200000 + 4 * CODE_WORDS;
+  logic [23:0] cw_hold;       // bytes 0..2 of the code word being written
+  logic [1:0]  cb_lane;
 
   always_ff @(posedge clk) begin
     trap_ready <= 1'b0;
     fp_start   <= 1'b0;
+    cb_we      <= 1'b0;
+    pw_set     <= 1'b0;
     if (vm_rst) begin
       io <= IO_IDLE; led_r <= 8'd0; show_next <= 1'b0; draw_buf <= 1'b0; colour <= 4'd2; paper <= 5'd1;
       req_rect <= 1'b0; req_char <= 1'b0; req_cur <= 1'b0;
@@ -241,20 +298,34 @@ module ocaml_sonata #(
             TRAP_FP_HI: begin trap_result <= {4'b0, fp_res[63:32]}; trap_ready <= 1'b1; io <= IO_DONE; end
             TRAP_FP_EXEC: begin fp_op <= a0[3:0]; fp_start <= 1'b1; io <= IO_FP_WAIT; end
             TRAP_IO_READ: begin
+              cb_addr <= CODE_AW'((a0 - 32'h200000) >> 2); cb_lane <= a0[1:0];
               case (a0)
                 0: trap_result <= VW'(led_r);
                 1: trap_result <= VW'(js);
                 2: trap_result <= VW'(ms);
                 3: trap_result <= VW'(frames);
                 12: trap_result <= VW'(CLK_HZ);
+                32'h100c: trap_result <= VW'(code_words);
                 default: trap_result <= '0;
               endcase
               if (a0 == 10) io <= IO_CURSOR;   // where the console's queued text leaves it
+              else if (a0_code) io <= IO_CODE_A;
               else begin trap_ready <= 1'b1; io <= IO_DONE; end
             end
             TRAP_IO_WRITE: begin
               if (a0 >= 4 && a0 <= 11 && a0 != 8) io <= IO_ENGINE;      // waits for the engine
-              else begin
+              else if (a0_code) begin
+                case (a0[1:0])
+                  2'd0: cw_hold[7:0] <= a1[7:0];
+                  2'd1: cw_hold[15:8] <= a1[7:0];
+                  2'd2: cw_hold[23:16] <= a1[7:0];
+                  default: begin
+                    cb_addr <= CODE_AW'((a0 - 32'h200000) >> 2); cb_wd <= {a1[7:0], cw_hold}; cb_we <= 1'b1;
+                  end
+                endcase
+                trap_ready <= 1'b1; io <= IO_DONE;
+              end else begin
+                if (a0 == 32'h100c) begin pw_set <= 1'b1; pw_val <= a1; end
                 case (a0)
                   0: led_r <= a1[7:0];
                   3: show_next <= a1[0];
@@ -278,6 +349,10 @@ module ocaml_sonata #(
             default: begin req_char <= 1'b1; req_char_code <= a1[7:0]; end
           endcase
           trap_ready <= 1'b1; io <= IO_DONE;
+        end
+        IO_CODE_A: io <= IO_CODE_Q;            // the address went in at the trap; the word is out next cycle
+        IO_CODE_Q: begin
+          trap_result <= VW'(cb_q >> (8 * cb_lane) & 32'hFF); trap_ready <= 1'b1; io <= IO_DONE;
         end
         IO_CURSOR: if (engine_free) begin
           trap_result <= VW'({cy, cx}); trap_ready <= 1'b1; io <= IO_DONE;
