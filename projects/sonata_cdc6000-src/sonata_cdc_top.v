@@ -1,5 +1,5 @@
 // Sonata (xc7a50t) top level for the CDC 6000 core (cdc6000-src/cdc6000_core.sv) running the 1972 Pascal compiler:
-// vc707_cdc_top.v with the board's 25 MHz clock turned by an MMCM into 12.5 MHz (the core does not meet 25 MHz here),
+// vc707_cdc_top.v with the board's 25 MHz clock passed through an MMCM at 25 MHz (CLK_KHZ; 12.5 MHz until the static placer met 25),
 // its reset button and pins, and 32K words of memory (MEM_AW 15) in place of 128K. The compiler touches at most 19134 words compiling itself (cdcemu, counted
 // on the self-compile), and mem.hex here has the stack limit (word 3) lowered to 077400B to match. The words of a binary
 // file called LCD go to the panel (cdc_lcd.v) instead of the UART.
@@ -18,7 +18,7 @@
 // CPU_RESET restarts the core but not the memory (the program has modified it): reprogram the FPGA to run again.
 
 module sonata_cdc_top #(
-    parameter CLK_KHZ = 12500,
+    parameter CLK_KHZ = 25000,
     parameter BAUD    = 921600
 ) (
     input        mainClk,
@@ -39,7 +39,7 @@ module sonata_cdc_top #(
   localparam CLK_HZ = CLK_KHZ * 1000;
 
   // ---------------------------------------------------------------- clocking
-  // 25 MHz board clock x 24 = 600 MHz VCO, divided down to CLK_KHZ (12.5 MHz: the core does not meet 25 MHz on the -1 Artix-7)
+  // 25 MHz board clock x 24 = 600 MHz VCO, divided down to CLK_KHZ (25 MHz; 12.5 MHz while the HeAP placer's layouts did not meet it)
   wire mmcm_fb, clk_mmcm, locked, clk;
   MMCME2_ADV #(
       .BANDWIDTH       ("OPTIMIZED"),
