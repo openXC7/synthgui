@@ -96,6 +96,10 @@ if(IOS)
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "uk.kimmitt.synthgui"
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
         XCODE_ATTRIBUTE_ENABLE_BITCODE NO
+        # an archive strips the global symbols too (STRIP_STYLE all), and with them this program's operator new and
+        # delete (toolthread.cpp): libc++'s own code then frees a tool's mimalloc memory with the system's free, and
+        # the app aborts in the first Verilator run. Strip only the local symbols
+        XCODE_ATTRIBUTE_STRIP_STYLE "non-global"
         # the dSYM where an archive collects it: CMake fixes CONFIGURATION_BUILD_DIR, so it was left in Release-iphoneos/
         # and the archive had none ("did not include a dSYM"). SYMROOT is the archive's own BuildProductsPath there
         XCODE_ATTRIBUTE_DWARF_DSYM_FOLDER_PATH "$(SYMROOT)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)")

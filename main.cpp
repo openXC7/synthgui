@@ -2066,9 +2066,15 @@ private:
             const QDir d(dir);
             for (const QString& n : d.entryList({"*.json"}, QDir::Files, QDir::Name)) { names << n; paths << d.filePath(n); }
         }
-        bool ok = false;
-        const QString n = QInputDialog::getItem(this, "Open project", "Project", names, 0, false, &ok);
-        if (ok && names.indexOf(n) >= 0) f = paths[names.indexOf(n)];
+        // a list, not a combo box: its popup is a picker wheel in the keyboard's place, which never shows on a Mac
+        QInputDialog d(this);
+        d.setWindowTitle("Open project");
+        d.setLabelText("Project");
+        d.setComboBoxItems(names);
+        d.setComboBoxEditable(false);
+        d.setOption(QInputDialog::UseListViewForComboBoxItems);
+        const QString n = d.exec() == QDialog::Accepted ? d.textValue() : QString();
+        if (names.indexOf(n) >= 0) f = paths[names.indexOf(n)];
 #else
         f = QFileDialog::getOpenFileName(this, "Open project", QFileInfo(m_p.path).absolutePath(), "synthgui project (*.json)");
 #endif
