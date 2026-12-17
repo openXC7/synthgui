@@ -437,7 +437,7 @@ xcodebuild -project build-ios/app/synthgui.xcodeproj -scheme synthgui -configura
 ```
 
 The build copies what the flow reads into the app (`scripts/ios-data.cmake`). That covers `xc7/`, the projects in
-`SYNTHGUI_IOS_PROJECTS` (default `sonata_johnson`), and the database and chip database of each device in
+`SYNTHGUI_IOS_PROJECTS` (by default the 11 Sonata projects that need only their bitstream on the board), and the database and chip database of each device in
 `SYNTHGUI_IOS_DEVICES` (default `xc7a50t`). It also covers Verilator's `include/` and Tcl's script library. Work
 directories go under the app's Documents. For sonata_johnson, every step from synth to bit gives in the simulator the
 same netlist, FASM, frames, timing report and bitstream as the Mac.
