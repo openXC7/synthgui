@@ -4,7 +4,7 @@
 //
 // One line per shape: its name, the bit positions that ever came back wrong
 // (00000000 when none), and PASS / FAIL, or RUN until the shape has finished.
-// The last line summarises: the number of shapes that passed.  The reset
+// The last line summarises: the number of lines that passed (14 when all do).  The reset
 // button runs the whole test again.
 //
 //   x1..x36   one RAMB36 at that width, written through A and read through B
@@ -12,6 +12,12 @@
 //   x9b, x8   2048 deep: one RAMB18 (the Ethernet path's shapes)
 //   x1L, x1LR 64K x 1 RAM / ROM: a cascaded RAMB36 pair
 //   x2L       64K x 2 RAM:    the cascade, two lanes of it
+//   LUT       four memories small enough for the mapper to build from LUTs
+//             (lutram.v), one byte each of the word, in order D R S B:
+//             D 512 x 8 RAM64X1D, R 256 x 16 ROM and S 512 x 8 single port
+//             (RAM256X1S), B 256 x 32 written a byte at a time; a byte holds
+//             the bit positions of its shape that came back wrong (R's and B's
+//             folded to 8).  PASS only when all four pass.
 // The mapper spends a RAMB36 on every bit of a 32-bit memory, so the VC707
 // test's x32 ROM and its 64K x 32 RAM and ROM (about 32, 64 and 64 blocks) do
 // not fit this part's 75; x16R, and x2L for the cascade, stand in for them.
@@ -68,10 +74,24 @@ module top (
     bram_case #(.WIDTH(1),  .AW(16), .ROM(1), .INITFILE("rom64k_w1.hex")) c11 (.clk(clk), .rst(rst), .done(done[11]), .ok(ok[11]), .badbits(bad11));
     bram_case #(.WIDTH(2),  .AW(16), .ROM(0)) c12 (.clk(clk), .rst(rst), .done(done[12]), .ok(ok[12]), .badbits(bad12));
 
-    wire all_done = &done;
-    wire all_ok = &ok;
+    // the LUT RAM shapes (lutram.v)
+    wire [3:0] ldone, lok;
+    wire [7:0]  lbadD, lbadS;
+    wire [15:0] lbadR;
+    wire [31:0] lbadB;
+    lut_case #(.WIDTH(8),  .AW(9), .MODE(0)) l0 (.clk(clk), .rst(rst), .done(ldone[0]), .ok(lok[0]), .badbits(lbadD));
+    lut_case #(.WIDTH(16), .AW(8), .MODE(1)) l1 (.clk(clk), .rst(rst), .done(ldone[1]), .ok(lok[1]), .badbits(lbadR));
+    lut_case #(.WIDTH(8),  .AW(9), .MODE(2)) l2 (.clk(clk), .rst(rst), .done(ldone[2]), .ok(lok[2]), .badbits(lbadS));
+    lut_case #(.WIDTH(32), .AW(8), .MODE(3)) l3 (.clk(clk), .rst(rst), .done(ldone[3]), .ok(lok[3]), .badbits(lbadB));
+    wire lut_done = &ldone;
+    wire lut_ok = &lok;
+    wire [31:0] lut_word = {lbadD, lbadR[15:8] | lbadR[7:0], lbadS,
+                            lbadB[31:24] | lbadB[23:16] | lbadB[15:8] | lbadB[7:0]};
+
+    wire all_done = &done & lut_done;
+    wire all_ok = &ok & lut_ok;
     wire [3:0] passed = ok[0] + ok[1] + ok[2] + ok[3] + ok[4] + ok[5] + ok[6] + ok[7] +
-                        ok[8] + ok[9] + ok[10] + ok[11] + ok[12];
+                        ok[8] + ok[9] + ok[10] + ok[11] + ok[12] + lut_ok;
 
     // LEDs: the shapes grouped as in the VC707 test; the top LED is "all done"
     wire [7:0] led_all = {all_done, ok[12:10], &ok[9:5], &ok[4:2], &ok[1:0]};
@@ -90,15 +110,15 @@ module top (
     endfunction
 
     wire [15*32-1:0] words = {
-        32'h0,                                   // line 14, unused
         {28'h0, passed},                         // ALL
+        lut_word,                                // LUT
         {30'h0, bad12}, {31'h0, bad11}, {31'h0, bad10}, {24'h0, bad9}, {23'h0, bad8},
         {16'h0, bad7}, bad6, bad5[31:0], {14'h0, bad4}, {23'h0, bad3}, {28'h0, bad2},
         {30'h0, bad1}, {31'h0, bad0}
     };
     wire [15*2-1:0] status = {
-        2'd0,
         all_done ? (all_ok ? 2'd1 : 2'd2) : 2'd3,
+        st(lut_done, lut_ok),
         st(done[12], ok[12]), st(done[11], ok[11]), st(done[10], ok[10]), st(done[9], ok[9]),
         st(done[8], ok[8]), st(done[7], ok[7]), st(done[6], ok[6]), st(done[5], ok[5]),
         st(done[4], ok[4]), st(done[3], ok[3]), st(done[2], ok[2]), st(done[1], ok[1]),
@@ -109,7 +129,7 @@ module top (
     lcd_dbg #(
         .TITLE("SONATA BRAM TEST    "),
         .LABELS({"x1  ", "x2  ", "x4  ", "x9  ", "x18 ", "x36 ", "x32 ", "x16R",
-                 "x9b ", "x8  ", "x1L ", "x1LR", "x2L ", "ALL ", "    "})
+                 "x9b ", "x8  ", "x1L ", "x1LR", "x2L ", "LUT ", "ALL "})
     ) lcd (
         .clk(clk), .rst(!nrst_buf), .words(words), .status(status),
         .lcd_rst(l_rst), .lcd_dc(l_dc), .lcd_copi(l_copi), .lcd_clk(l_clk),

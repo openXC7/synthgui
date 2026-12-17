@@ -85,6 +85,12 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "so it spends area on the paths that fail; the pass with the best worst slack is the one written.  One "
          "unless set; 0 keeps the first pass (analysis and fanout copies only).  Needs timing analysis on.",
          "", 0, 10},
+        {"synth.bram_threshold", "Largest memory in LUTs (words)", OptionSpec::Int, "512",
+         "--map-only-bram-threshold {}", true,
+         "A synchronous-read memory of up to this many words is built from LUTs (RAM64X1D, or RAM256X1S "
+         "for a ROM) rather than block RAM; a deeper one takes RAMB36 tiles.  Its initial contents go in "
+         "the LUTs, out of reach of the image step.  512 when not set; 0 puts every such memory in block RAM.",
+         "", 0, 32768},
         {"synth.max_fanout", "Largest net fanout", OptionSpec::Int, "32", "--map-only-max-fanout {}", true,
          "A LUT or register driving more loads than this is copied until none does (0: no limit).  "
          "32 when timing analysis is on and this is not set, else no limit.", "", 0, 100000},
