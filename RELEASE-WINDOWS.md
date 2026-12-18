@@ -20,8 +20,8 @@ described in the README (*Windows*); this file is the release procedure.
 opens behind it; started from a Command Prompt for `--tool` or `--run`, it writes to that prompt's console
 (`winconsole.cpp`), and `start /wait /b bin\synthgui.exe ...` makes the prompt wait for it and keep its exit code. The flow
 starts the tools with their output on pipes, which is left alone. The third-party tools are linked into it (*One program*, below), and the flow
-starts each as `synthgui.exe --tool NAME`, a process of its own, as it started the separate executables before. synthgui
-runs the step commands itself (`directPieces` in `main.cpp`), so no shell is needed.
+runs each on a thread of synthgui.exe with a mimalloc heap of its own (`toolthread.h`): nothing starts a second
+synthgui.exe. synthgui runs the step commands itself (`directPieces` in `flow.h`), so no shell is needed.
 
 ## One program
 
@@ -39,9 +39,10 @@ shipped as executables of their own:
    libftdi) goes into the object, since the package job has no `build-deps/prefix`.
 2. `-DSYNTHGUI_STATIC_TOOLS=build-deps/toolobjs` links them into synthgui (`tools/embedded/`), and
    `synthgui.exe --tool verilator_bin ARGS` runs Verilator.
-3. `runDirect` in `main.cpp` starts a step's `verilator_bin`, `nextpnr-himbaechel`, `sta`, ... as synthgui itself with
-   `--tool`, recognising them by file name, so the project files are unchanged. Each still runs in its own process:
-   its memory, its global state and its `exit()` go with that process, as they did with the separate executables.
+3. `runDirect` in `flow.h` runs a step's `verilator_bin`, `nextpnr-himbaechel`, `sta`, ... on that tool's thread in
+   synthgui.exe, recognising them by file name, so the project files are unchanged. Its `new` allocates from the
+   thread's mimalloc heap, its output goes to the step's log, and its `exit()` (and `__imp_exit`), renamed by
+   `tool-objects.sh`, ends the run instead of the program.
 
 Two things moved for this. nextpnr finds its chip databases from its executable's directory (`bin/`), so they are in
 `share/himbaechel/` beside `bin/`. And OpenSTA's `tcl86.dll` is now in `bin/`, where it would look for its script

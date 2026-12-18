@@ -5,7 +5,7 @@ not the scoreboarded `cdc6000_sb.sv`) on the Sonata's xc7a50t, running the 1972 
 
 | here | change from the VC707 build |
 |---|---|
-| `sonata_cdc_top.v` | `vc707_cdc_top.v` with the 25 MHz board clock (no IBUFDS) turned into 12.5 MHz by an MMCM (`CLK_KHZ`, 12500; the UART divisor follows it), `nrst` as the reset button, Sonata pins, and `MEM_AW(15)`: 32K words instead of 128K |
+| `sonata_cdc_top.v` | `vc707_cdc_top.v` with the 25 MHz board clock (no IBUFDS) through an MMCM at 25 MHz (`CLK_KHZ`, 25000; the UART divisor and the LCD's timing follow it), `nrst` as the reset button, Sonata pins, and `MEM_AW(15)`: 32K words instead of 128K |
 | `mem.hex` | `../cdc6000-src/mem.hex` with the stack limit (word 3) lowered from 0x1FF00 to 0x7F00, so an overflow is reported instead of wrapping in the smaller memory, and the run time of `mkrt.py --go` (see "Compile and run on the board"); `make -C gfx go` rebuilds it |
 | `cdc_lcd.v`, `lcd_font.hex`, `lcd_init_rom.hex` | the LCD (see below); the panel controller is `../sonata_romlinux-src/rtl/lcd_text.v` and its frame buffer, unchanged |
 | `gfx/` | Pascal programs for the LCD, and the Makefile that turns one into the core's memory |
@@ -36,11 +36,14 @@ The image itself ends at word 18 442. 32K words leaves about 13K words of headro
 
 ## Place and route
 
-At 25 MHz it does not work. Without congestion spreading the router did not converge; with the VC707 build's options
-(`pnr.cong_spread`, `pnr.tmg_ripup`) it converges (overuse 0 from iteration 21) but about 5 500 arcs still fail timing, and
-the placer estimates 15.9 MHz. So the core runs at 12.5 MHz: the board's 25 MHz clock x 24 = 600 MHz in an MMCM, divided
-by 48 (`CLK_KHZ`). nextpnr then reports 15.89 MHz against the 12.5 MHz target (PASS), and the whole flow, synthesis to
-bitstream, takes 11 minutes 45 seconds on an 8-core iMac (place and route 158 s).
+The core runs at 25 MHz: the board's 25 MHz clock x 24 = 600 MHz in an MMCM, divided by 24 (`CLK_KHZ`).  The place and route
+options are the ones `synthgui --tool autotune` chose (2026-12-16, nextpnr of 2026-12-14): the static placer with the window
+legaliser and dp+sa refinement, and `join-rule=on`.  nextpnr reports 26.24 MHz against 25 (PASS), OpenSTA agrees, and hold-fix
+finds nothing to fix; place and route takes 75 s, synthesis 17 s.
+
+Until then it ran at 12.5 MHz.  With the HeAP placer, the October 2026 options (`pnr.cong_spread`, `pnr.tmg_ripup`) gave 14.42 to
+15.89 MHz: congested layouts (17 to 36% of the cells in tiles over RUDY demand 300, where the static placer has none).  The same
+HeAP options on the December tools reach 24.18 MHz, and autotune's 29.17 MHz before hold-fix and the clock tree.
 
 ## On the board
 
@@ -72,8 +75,8 @@ core or the runtime, and no way for the program to reach memory it does not own.
     LCD^ := colour + 4294967296;  PUT(LCD)                  fills the panel
 
 A plot is one write into the frame buffer (two pixels a word, byte enables); a fill takes 10 240 clocks, during which the core is
-held (`fo_ready`). The panel redraws from the frame buffer all the time, over SPI at a quarter of the 12.5 MHz clock, about nine
-frames a second. The frame buffer starts with the Sonata logo. `lcd_text.v` needs 12 block RAMs more than the core had (74 of 75 in
+held (`fo_ready`). The panel redraws from the frame buffer all the time, over SPI at a quarter of the clock (at 12.5 MHz about nine
+frames a second; twice that at 25 MHz). The frame buffer starts with the Sonata logo. `lcd_text.v` needs 12 block RAMs more than the core had (74 of 75 in
 use now); place and route is 218 s, nextpnr 14.42 MHz against 12.5 (PASS).
 
 `gfx/lcd.pas` draws a colour wheel, the Mandelbrot set (integer fixed point, 30 iterations) and a frame with two diagonals:
@@ -113,6 +116,6 @@ On the board, with `cdcrun.py` (the listing comes back over the UART, then the p
     python3 ../cdc6000-src/cdcrun.py gfx/julia.pas --port /dev/cu.usbserial-LN318392 --bit sonata_cdc_top.bit --loader ...
 
 `gfx/lcd.pas` takes 14 833 214 instructions from source to the last pixel (31.8 M cycles, 2.5 s at 12.5 MHz), `gfx/julia.pas`
-15 632 157 (2.6 s): the instruction counts are the emulator's (`make -C gfx gopreview PROGRAM=julia.pas`). Both were compiled and
+15 632 157 (2.6 s; at 25 MHz 35.6 M cycles, 1.42 s, compiled and run on the board on 2026-12-16): the instruction counts are the emulator's (`make -C gfx gopreview PROGRAM=julia.pas`). Both were compiled and
 run on the Sonata after a power cycle, the second one to show that what the panel drew was not left from the first.
 Without a host the program must not write to OUTPUT beyond the 2 040 characters the UART's FIFO takes, as before.

@@ -1,12 +1,12 @@
-// Derived from Project X-Ray's utils/fasm2frames.py and prjxray/{fasm_assembler,tile_segbits,tile_segbits_alias,grid,db}.py:
+// Derived from Project X-Ray's prjxray/{fasm2frames,fasm_assembler,tile_segbits,tile_segbits_alias,grid,db}.py:
 //   Copyright (C) 2017-2020  The Project X-Ray Authors.
 //   Use of this source code is governed by a ISC-style license that can be found in the LICENSE file or at
 //   https://opensource.org/licenses/ISC
 //   SPDX-License-Identifier: ISC
-// This is a C++ port (the openXC7/prjxray version, with its IO-bank and glue rules); the logic, the messages and the
+// This is a C++ port (the openXC7/prjxray version, with its IO-bank rules); the logic, the messages and the
 // output follow the Python.
 //
-// fasm2frames -- Project X-Ray's utils/fasm2frames.py (as shipped in openXC7/prjxray, with its IO-bank and glue rules)
+// fasm2frames -- Project X-Ray's prjxray/fasm2frames.py (as shipped in openXC7/prjxray, with its IO-bank rules)
 // in C++, so a bitstream needs no Python.
 //
 //   synthgui --tool fasm2frames --part xc7a50tcsg324-1 --db-root prjxray-db/artix7 [--allow-missing-features] in.fasm out.frames
@@ -652,19 +652,6 @@ struct Run {
             toolio::out("INFO: added %d fabric/package tile-name alias(es) to tile_to_bank (%d also replaced in bank_to_tile)\n", added, replaced);
     }
 
-    // (tile, site) of the PUDC_B pin
-    bool find_pudc_b(string& tile, string& site) {
-        bool found = false;
-        for (const Tile& t : db.tiles)
-            for (auto& pf : t.pin_functions)
-                if (contains(pf.second, "PUDC_B")) {
-                    if (found) die("AssertionError: two PUDC_B pins, " + tile + " and " + t.name);
-                    int y = (pf.first.back() - '0') % 2;
-                    tile = t.name; site = "IOB_Y" + std::to_string(y);
-                    found = true;
-                }
-        return found;
-    }
     vector<string> iob_sites(const string& tile) {
         const Tile* t = db.tile(tile);
         if (!t) die("KeyError: tile " + tile);
@@ -701,9 +688,6 @@ struct Run {
             }
             fabric_aliases(part_data);
         }
-        string pudc_tile, pudc_site;
-        bool have_pudc = find_pudc_b(pudc_tile, pudc_site);
-
         // the FASM, then the part's required features
         vector<string> missing;
         {
@@ -761,74 +745,6 @@ struct Run {
             if (!miss.empty()) { toolio::err("fasm2frames: FasmLookupError:\n%s\n", join_missing(miss).c_str()); return 1; }
         }
 
-        // HP-bank glue
-        {
-            struct Kind { bool in = false, out = false, diff_in = false; };
-            std::map<std::pair<string, string>, Kind> kinds;
-            vector<string> names = as.feature_order;
-            for (const string& feature : names) {
-                vector<string> parts = split(feature, '.');
-                if (parts.size() < 3) continue;
-                const string &tile = parts[0], &site = parts[1];
-                string tag = join(parts, 2, '.');
-                if (!(starts(tile, "LIOB18") || starts(tile, "RIOB18"))) continue;
-                if (site != "IOB_Y0" && site != "IOB_Y1") continue;
-                if (contains(tag, "IN_DIFF")) kinds[{tile, site}].diff_in = true;
-                else if (contains(tag, "IN_ONLY") || (tag.size() >= 3 && tag.compare(tag.size() - 3, 3, ".IN") == 0) || contains(tag, "IBUFDISABLE"))
-                    kinds[{tile, site}].in = true;
-                if (contains(tag, ".DRIVE.")) kinds[{tile, site}].out = true;
-            }
-            vector<string> glue_missing;
-            bool any_y1_obuf = false;
-            for (auto& kv : kinds) {
-                const string& tile = kv.first.first;
-                const string& site = kv.first.second;
-                if (have_pudc && tile == pudc_tile) continue;
-                if (kv.second.in) add_line(tile + "." + site + ".IBUF_HP_BANK_GLUE", glue_missing);
-                if (kv.second.out) add_line(tile + "." + site + ".OBUF_HP_BANK_GLUE", glue_missing);
-                if (kv.second.diff_in) add_line(tile + ".IOB_Y0.IBUFDS_BANK_GLUE", glue_missing);
-                if (kv.second.out && site == "IOB_Y1" && starts(tile, "LIOB18_X81")) any_y1_obuf = true;
-            }
-            if (any_y1_obuf) {
-                add_line("INT_L_X32Y49.IOB_COL_OBUF_CASCADE_Y1", glue_missing);
-                add_line("INT_L_X32Y49.IOB_COL_BANK_ACTIVE", glue_missing);
-            }
-            // GFAN0 T-tie root glue
-            string gfan_tile;
-            for (const string& feat : as.feature_order) {
-                if (!starts(feat, "INT_L_X62")) continue;
-                if (contains(feat, "GFAN0.GND_WIRE")) {
-                    string tile = split(feat, '.')[0];
-                    // re.match(r'(INT_L_X(\d+))Y(\d+)', tile)
-                    if (starts(tile, "INT_L_X")) {
-                        size_t i = 7, j = i;
-                        while (j < tile.size() && isdigit((unsigned char)tile[j])) j++;
-                        if (j > i && j < tile.size() && tile[j] == 'Y') {
-                            size_t k = j + 1, l = k;
-                            while (l < tile.size() && isdigit((unsigned char)tile[l])) l++;
-                            if (l > k) gfan_tile = "INT_L_X" + tile.substr(i, j - i) + "Y" + std::to_string(atoi(tile.substr(k, l - k).c_str()) + 10);
-                        }
-                    }
-                    break;
-                }
-            }
-            if (!gfan_tile.empty()) add_line(gfan_tile + ".GFAN_TIE_ROOT_GLUE", glue_missing);
-            // HCLK_L BUFRCLK "active" markers
-            std::map<string, std::set<int>> hclkl;
-            for (const string& feat : as.feature_order) {
-                vector<string> parts = split(feat, '.');
-                if (parts.size() < 3 || !starts(parts[0], "HCLK_L")) continue;
-                string tag = join(parts, 2, '.');
-                size_t p = tag.rfind("HCLK_CK_BUFRCLK");
-                if (p == string::npos) continue;
-                string ch = tag.substr(p + strlen("HCLK_CK_BUFRCLK"));
-                if (!ch.empty() && std::all_of(ch.begin(), ch.end(), [](char c) { return isdigit((unsigned char)c); }))
-                    hclkl[parts[0]].insert(atoi(ch.c_str()));
-            }
-            for (auto& kv : hclkl)
-                for (int ch : kv.second)
-                    if (ch == 3) add_line(kv.first + ".HCLK_LEAF_BUFRCLK3_ACTIVE", glue_missing);
-        }
         return write_frames(out_path);
     }
 

@@ -85,6 +85,12 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "so it spends area on the paths that fail; the pass with the best worst slack is the one written.  One "
          "unless set; 0 keeps the first pass (analysis and fanout copies only).  Needs timing analysis on.",
          "", 0, 10},
+        {"synth.bram_threshold", "Largest memory in LUTs (words)", OptionSpec::Int, "512",
+         "--map-only-bram-threshold {}", true,
+         "A synchronous-read memory of up to this many words is built from LUTs (RAM64X1D, or RAM256X1S "
+         "for a ROM) rather than block RAM; a deeper one takes RAMB36 tiles.  Its initial contents go in "
+         "the LUTs, out of reach of the image step.  512 when not set; 0 puts every such memory in block RAM.",
+         "", 0, 32768},
         {"synth.max_fanout", "Largest net fanout", OptionSpec::Int, "32", "--map-only-max-fanout {}", true,
          "A LUT or register driving more loads than this is copied until none does (0: no limit).  "
          "32 when timing analysis is on and this is not set, else no limit.", "", 0, 100000},
@@ -127,10 +133,16 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "A <= assignment in a combinational block."},
         {"synth.warn.IMPLICIT", "IMPLICIT: implicitly declared net", OptionSpec::Bool, "1", "-Wno-IMPLICIT", false,
          "A net used without a declaration."},
+        {"synth.warn.USEBEFOREDECL", "USEBEFOREDECL: signal used before its declaration", OptionSpec::Bool, "1",
+         "-Wno-USEBEFOREDECL", false,
+         "A wire, reg or parameter read above the line that declares it.  Verilator stops on it (an error, "
+         "not a warning) for nets and variables since November 2026 (#9347); RTL that other tools accept "
+         "often does this.  Checked, it is neither reported nor an error."},
 
         // ---- place and route: nextpnr-himbaechel (xilinx)
         {"pnr.placer", "Placer", OptionSpec::Choice, "heap", "--placer {}", true,
-         "Analytic (HeAP) or simulated annealing.", "heap|HeAP (analytic)\nsa|Simulated annealing"},
+         "Analytic (HeAP), simulated annealing, or static (electrostatic; routes the dense Sonata builds HeAP does not).",
+         "heap|HeAP (analytic)\nsa|Simulated annealing\nstatic|Static (electrostatic)"},
         {"pnr.no_tmdriv", "No timing-driven placement", OptionSpec::Bool, "1", "--no-tmdriv", true,
          "Place for wirelength only."},
         {"pnr.timingweight", "Placer timing weight", OptionSpec::Int, "100", "--placer-heap-timingweight {}", true,

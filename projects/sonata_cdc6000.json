@@ -97,7 +97,6 @@
     "pnr.router": "router2",
     "pnr.allow_fail": "1",
     "pnr.hold_fix": "8",
-    "pnr.timingweight": "60",
     "pnr.clock_tree": "on",
     "pnr.bram_place": "on",
     "synth.warn.WIDTHTRUNC": "1",
@@ -108,8 +107,9 @@
     "synth.warn.UNOPTFLAT": "1",
     "synth.warn.TIMESCALEMOD": "1",
     "synth.warn.SPECIFYIGN": "1",
-    "pnr.cong_spread": "1",
-    "pnr.tmg_ripup": "1"
+    "synth.warn.USEBEFOREDECL": "1",
+    "pnr.placer": "static",
+    "pnr.extra": "-o static-legaliser=window -o static-refine=dp+sa -o join-rule=on"
   },
   "family": "artix7",
   "program": "{srcdir}/gfx/lcd.pas",

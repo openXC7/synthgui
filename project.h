@@ -11,6 +11,7 @@
 #include <QList>
 #include <QMap>
 #include <QProcessEnvironment>
+#include <QStandardPaths>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringList>
@@ -27,6 +28,9 @@ struct Step {
     // writes the board's non-volatile memory (a UF2 copied to its USB drive): Run all leaves it out unless Settings says
     // otherwise. A project step says so with "nonvolatile": true; program_uf2 is one without having to.
     bool nonvolatile = false;
+    // Run all calls it until somebody says otherwise; "run_all": false in the project leaves it out until ticked (LVS in a
+    // project too big for it to be worth the time and memory every run)
+    bool runAll = true;
     bool operator==(const Step& o) const { return id == o.id; }
 };
 // How a ROM (a memory the synthesis put in block RAMs, see the ROMs tab of the Block RAMs window) gets its contents after place
@@ -41,6 +45,8 @@ struct RomSetup {
 };
 struct Project {
     QString path, dir, name, top, work, device, part, xdc;
+    // the project file's name without .json: what per-project settings are kept under (two projects may share a "name")
+    QString settingsId() const { return QFileInfo(path).completeBaseName(); }
     QMap<QString, RomSetup> roms;  // by memory name
     QStringList sources, incdirs, defines, blackboxes;
     QMap<QString, QString> vars;  // every string field, for templates
@@ -55,15 +61,27 @@ struct Project {
     static inline QString workOverride;
     // Inside synthgui.app (Contents/MacOS/synthgui) the same tree lives in Contents/Resources.
     static QString repoRoot() {
-        const QString app = QCoreApplication::applicationDirPath();
-        if (app.endsWith("/Contents/MacOS")) return QDir(app + "/../Resources").absolutePath();
-        QDir d(app);
-#ifdef Q_OS_WIN
-        // multi-config generators (Visual Studio) put the exe in build/Release
-        static const QStringList configs{"Release", "Debug", "RelWithDebInfo", "MinSizeRel"};
-        if (configs.contains(d.dirName(), Qt::CaseInsensitive)) d.cdUp();
+        static const QString root = [] {
+            const QString app = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_IOS
+            // iOS: the app bundle holds the checkout's files (xc7/, projects/, deps/prjxray-db, the chip databases)
+            return app;
 #endif
-        return QDir(d.absolutePath() + "/..").absolutePath();
+            if (app.endsWith("/Contents/MacOS")) return QDir(app + "/../Resources").absolutePath();
+            QDir d(app);
+            // multi-config generators (Xcode, Visual Studio) put the program in build/Release
+            static const QStringList configs{"Release", "Debug", "RelWithDebInfo", "MinSizeRel"};
+            if (configs.contains(d.dirName(), Qt::CaseInsensitive)) d.cdUp();
+            const QString above = QDir(d.absolutePath() + "/..").absolutePath();
+            // a checkout or a package has xc7/ there; a build directory elsewhere (cmake -B /some/dir) does not, and
+            // then the checkout it was configured from is the root
+#ifdef SYNTHGUI_SOURCE_DIR
+            if (!QFileInfo::exists(above + "/xc7/cells_sim.v") && QFileInfo::exists(SYNTHGUI_SOURCE_DIR "/xc7/cells_sim.v"))
+                return QDir(SYNTHGUI_SOURCE_DIR).absolutePath();
+#endif
+            return above;
+        }();
+        return root;
     }
     // Inside synthgui.app the tools sit in Contents/Resources/build-deps (scripts/bundle-tools.py): steps run with
     // them first on PATH.
@@ -76,7 +94,12 @@ struct Project {
         return env;
     }
     static QString expandHome(QString s) {
+#ifdef Q_OS_IOS
+        // iOS: an app writes only inside its own container; ~/ is its Documents folder, which the Files app shows
+        if (s.startsWith("~/")) s = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + s.mid(1);
+#else
         if (s.startsWith("~/")) s = QDir::homePath() + s.mid(1);
+#endif
         s.replace("{root}", repoRoot());
         s.replace("{deps}", repoRoot() + "/deps");
         s.replace("{prefix}", repoRoot() + "/build-deps/prefix");
@@ -113,7 +136,13 @@ struct Project {
         for (const auto& v : o.value("steps").toArray()) {
             const QJsonObject s = v.toObject();
             Step st{s.value("id").toString(), s.value("label").toString(), s.value("command").toString()};
+#ifdef Q_OS_IOS
+            // openFPGALoader needs raw USB, which an iOS app has not: a JTAG step is left out (no button, not in Run
+            // all). Only dropped here, as the project is read; saving writes back the options and ROMs, never the steps
+            if (st.command.contains("{openfpgaloader}")) continue;
+#endif
             st.nonvolatile = s.value("nonvolatile").toBool(st.id == "program_uf2");
+            st.runAll = s.value("run_all").toBool(true);
             // the Synthesis panel's options go at the end of the synthesis command
             if (st.id == "synth" && !st.command.contains("{synth_options}")) st.command += " {synth_options}";
             steps << st;

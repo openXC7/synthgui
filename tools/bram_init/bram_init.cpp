@@ -12,6 +12,8 @@
 //       --roms                        list them: name, width x depth, the file they were initialised from, cells placed
 //       --rom NAME[=image]            a whole new image for memory NAME (default: the file it was synthesized from);
 //                                     NAME all: every memory from its own file. Repeatable. Needs --placement.
+//                                     image#K: field K of a wider image's words (bits K*width up; 64-bit words at
+//                                     most), for a memory split into byte lanes: --rom lane3=prog.hex#3
 //
 // With --out the patched file is written; without, --set and friends only report. compare.sh checks the output
 // against the Python that came first (vortex hw/syn/xilinx/vc707/update_bram_init.py) byte for byte.
@@ -701,7 +703,18 @@ static int tool_main(int argc, char** argv) {
             todo.emplace_back(m, img);
         }
         for (auto& t : todo) {
-            const vector<uint64_t> words = load_words(t.second, t.first->width, t.first->depth);
+            // image#K: field K of the image's (up to 64-bit) words, the memory's width wide
+            vector<uint64_t> words;
+            const size_t hash = t.second.rfind('#');
+            if (hash != string::npos && hash + 1 < t.second.size() &&
+                t.second.find_first_not_of("0123456789", hash + 1) == string::npos) {
+                const int k = atoi(t.second.c_str() + hash + 1), w = t.first->width;
+                if (w <= 0 || (k + 1) * w > 64) die(t.second + ": field " + std::to_string(k) + " of " + std::to_string(w) +
+                                                     " bits is past a 64-bit word");
+                words = load_words(t.second.substr(0, hash), 64, t.first->depth);
+                const uint64_t mask = w >= 64 ? ~(uint64_t)0 : (((uint64_t)1 << w) - 1);
+                for (uint64_t& x : words) x = (x >> (k * w)) & mask;
+            } else words = load_words(t.second, t.first->width, t.first->depth);
             const RomResult r = update_memory(f, *t.first, words, !check);
             rom_cells += r.cells;
             rom_changed += r.changed;

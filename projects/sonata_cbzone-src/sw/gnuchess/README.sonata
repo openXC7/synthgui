@@ -1,0 +1,28 @@
+GNU Chess on the Sonata board
+=============================
+
+This folder is the engine of GNU Chess 6.2.11 (src/engine/ of gnuchess-6.2.11.tar.gz from ftp.gnu.org: Fruit 2.1 by
+Fabien Letouzey, as GNU Chess has it), modified to run on legend64 (RV64GC) on the Sonata board, with no operating
+system and 256 KB of memory for code, data and stack. GNU Chess is free software under the GNU General Public License,
+version 3 or later (COPYING); so is this modified copy. AUTHORS is GNU Chess's own.
+
+Left out: main.cpp, protocol.cpp (the UCI loop and its threads), posix.cpp (the clock and input) and book.cpp (the
+opening book file). ../chess/port.cpp takes their place: time from the core's timer, no input but the joystick, no
+book. The rest is as GNU Chess has it, but for these changes, each marked "sonata:" where it is made (and the files
+with a line at the top saying so), made in December 2026:
+
+  board.h    StackSize 4096 -> 512: the keys kept for repetitions, 32 KB in each board copy before. The game trims
+             what no repetition can reach (../chess/chess.cpp, trim_stack).
+  list.h     ListSize 256 -> 128, and LIST_ADD drops a move that does not fit instead of writing past the list: a
+             search keeps two lists a ply on the stack.
+  search.h   HeightMax 256 -> 64: the search's deepest ply, and the length of the line each ply keeps on the stack.
+  option.cpp "Hash" 16 (MB) -> 32 (kB now, see trans.cpp); "OwnBook" true -> false.
+  trans.cpp  "Hash" is in kilobytes, not megabytes.
+  pawn.cpp   the pawn hash table 16384 -> 1024 entries (256 KB -> 16 KB).
+  search.cpp the clock and the joystick are looked at every 1000 positions, not 10000.
+  util.cpp   util_init no longer sets up the pipes to the adapter process (there is none).
+
+shim/ has the C++ names of the C headers (<cstdio> ...) for ../libc, which has C declarations only, and the few
+<ctype.h> functions the engine uses.
+
+Build: ../build-chess.sh (chess.hex, the game; chess_test.hex, the engine checked and timed). See ../chess/README.md.

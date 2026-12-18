@@ -7,7 +7,7 @@
 //   synthcli --project p.json --run synth,pnr         run steps (or all), printing their output; exits 1 if one fails
 //   synthcli --project p.json --print-command synth   print a step's command
 //   synthcli --project p.json --set-option key=value  change an option in the project file
-//   synthcli --tool NAME args                         run a built-in tool
+//   synthcli --tool NAME args                         run a built-in (or linked-in) tool by hand
 
 #include <QCommandLineParser>
 #include <QTimer>
@@ -68,10 +68,7 @@ int main(int argc, char** argv) {
         fflush(stdout);
     };
     if (!quiet)
-        run.onOutput = [](const QByteArray& b) {
-            fwrite(b.constData(), 1, (size_t)b.size(), stdout);
-            fflush(stdout);
-        };
+        run.onOutput = [](const QByteArray& b) { toolthread::console(b); };
     run.onStepDone = [&p](const Step& s, int code, double secs) {
         printf("==== %s: %s (%.0f s)\n", qPrintable(s.label), code ? "FAILED" : "ok", secs);
         fflush(stdout);

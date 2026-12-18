@@ -7,6 +7,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <vector>
@@ -14,8 +15,22 @@
 #include "project.h"
 #include "tools/common/toolio.hpp"
 #include "tools/embedded/embedded.hpp"
+#include "toolthread.h"
+#ifdef Q_OS_IOS
+#include "ios_export.h"
+#include <QPointer>
+#endif
 
-// tools/: the converters the pipeline steps run as `synthgui --tool NAME`
+// Without QProcess (iOS: an app starts no programs) a step runs only as pieces this program does itself: built-in and
+// linked-in tools on their threads, cd, mkdir, cp. A step that needs a shell or another program fails and says so.
+#if QT_CONFIG(process)
+#define SYNTHGUI_PROCESSES 1
+#else
+#define SYNTHGUI_PROCESSES 0
+class QProcess;
+#endif
+
+// tools/: the converters the pipeline steps run on threads of this program (toolthread.h)
 int fasm2frames_main(int argc, char** argv);
 int bit2uf2_main(int argc, char** argv);
 int sta_prep_main(int argc, char** argv);
@@ -29,11 +44,11 @@ int bram_init_main(int argc, char** argv);
 int autotune_main(int argc, char** argv);
 
 // ---------------------------------------------------------------- built-in tools
-// The converters in tools/ run inside this process, in a worker thread, with their output going to the step's log. A step's
-// command names one as @name (the project variables {fasm2frames}, {bit2uf2}, {sta_prep}, {bram_fom}, {pr_partial},
-// {pr_block_json}, {pin_cells}, {at_gen}, {at_decode}, {autotune} expand to that) and
-// may chain it with && to other commands; the commands around it are run by bash as before, and a command that names
-// none is passed to bash untouched.
+// The converters in tools/ run inside this process, each on a thread of its own (toolthread.h), with their output going to
+// the step's log. A step's command names one as @name (the project variables {fasm2frames}, {bit2uf2}, {sta_prep},
+// {bram_fom}, {pr_partial}, {pr_block_json}, {pin_cells}, {at_gen}, {at_decode}, {autotune} expand to that) and may chain
+// it with && to other commands; the commands around it are run by bash as before, and a command that names none is
+// passed to bash untouched.
 struct Piece {
     bool builtin;
     QString text;
@@ -160,13 +175,17 @@ inline int (*builtinTool(const QString& name))(int, char**) {
 }
 
 // `PROGRAM --tool NAME args`: true if that is what was asked for, with the exit code in rc.  Before any Qt application
-// object exists, so the tools are quick.
+// object exists, so the tools are quick.  For running a tool by hand: the flow runs them on threads of its own instead.
 inline bool toolMain(const char* program, int argc, char** argv, int& rc) {
     if (argc < 3 || strcmp(argv[1], "--tool")) return false;
     char** targv = argv + 2;
     const int targc = argc - 2;
-    // a third-party tool linked in (tools/embedded/): the flow starts it so, as a process of its own
-    if (const embedded::Tool* t = embedded::forProgram(targv[0])) { rc = t->main(targc, targv); return true; }
+    // a third-party tool linked in (tools/embedded/)
+    if (const embedded::Tool* t = embedded::forProgram(targv[0])) {
+        toolthread::freshImage(QString::fromUtf8(t->object));   // its constructors: dyld leaves them (toolthread.h)
+        rc = t->main(targc, targv);
+        return true;
+    }
     if (auto fn = builtinTool(targv[0])) {
         try {
             rc = fn(targc, targv);
@@ -211,16 +230,26 @@ inline QSettings appSettings() {
     const QString file = qEnvironmentVariable("SYNTHGUI_SETTINGS");
     return file.isEmpty() ? QSettings() : QSettings(file, QSettings::IniFormat);
 }
-// Flow: which steps Run all (and --run all) calls, by step id, for every project. A step with no box ticked or cleared yet is
-// on, except a non-volatile one (a UF2 copied to the board's USB drive, which writes its flash): that one follows uf2/writeOnRunAll,
-// the setting this replaces, which is read but no longer written, and is off until somebody turns it on.
-inline bool runAllStep(const QString& id, bool nonvolatile) {
-    QSettings s = appSettings();
-    const QString k = "flow/runAll/" + id;
-    if (s.contains(k)) return s.value(k).toBool();
-    return nonvolatile ? s.value("uf2/writeOnRunAll", false).toBool() : true;
+// Flow: which steps Run all (and --run all) calls, per project (by the project file's name) and step id. A step nobody has
+// ticked or cleared for this project is off if the project says "run_all": false; otherwise it follows the choice made before
+// these were per project (flow/runAll/ID, for every project), and failing that it is on, except a non-volatile one (a UF2
+// copied to the board's USB drive, which writes its flash): that follows uf2/writeOnRunAll, older still, and is off until
+// somebody turns it on. project empty: the choice for every project, as before.
+inline QString runAllKey(const QString& project, const QString& id) {
+    return project.isEmpty() ? "flow/runAll/" + id : "flow/runAll/" + project + "/" + id;
 }
-inline void setRunAllStep(const QString& id, bool on) { appSettings().setValue("flow/runAll/" + id, on); }
+inline bool runAllStep(const QString& project, const Step& st) {
+    QSettings s = appSettings();
+    if (const QString k = runAllKey(project, st.id); s.contains(k)) return s.value(k).toBool();
+    if (!st.runAll) return false;
+    if (const QString k = runAllKey({}, st.id); s.contains(k)) return s.value(k).toBool();
+    return st.nonvolatile ? s.value("uf2/writeOnRunAll", false).toBool() : true;
+}
+inline void setRunAllStep(const QString& project, const QString& id, bool on) { appSettings().setValue(runAllKey(project, id), on); }
+
+#ifdef Q_OS_IOS
+inline constexpr int kIosLvsJobs = 2;   // lvs_equiv --jobs in the iOS app (FlowRunner)
+#endif
 
 // ---------------------------------------------------------------- runner
 // Runs steps one after another, stopping at the first that fails: each in the work directory, its output to <work>/<step>.log
@@ -233,12 +262,22 @@ public:
     std::function<void(bool ok)> onDone;  // every step ran, or one failed
 
     explicit FlowRunner(const Project& p) : m_p(p) {}
-    bool busy() const { return m_proc; }
+    // a tool on its thread cannot be killed: it is asked to stop, and if it does not the program ends here rather than
+    // let it post its output to a runner that is gone
+    ~FlowRunner() override {
+        if (!m_inThread) return;
+        toolthread::cancel();
+        if (toolthread::waitIdle(5000)) return;
+        fprintf(stderr, "synthgui: a tool is still running and does not stop; ending now\n");
+        fflush(stderr);
+        std::_Exit(1);
+    }
+    bool busy() const { return m_proc || m_inThread; }
     // the steps of Run all: those Settings > Flow ticks (left gets the labels of the others)
     static QList<Step> runAllSteps(const Project& p, QStringList* left = nullptr) {
         QList<Step> r;
         for (const Step& s : p.steps) {
-            if (!runAllStep(s.id, s.nonvolatile)) { if (left) *left << s.label; continue; }
+            if (!runAllStep(p.settingsId(), s)) { if (left) *left << s.label; continue; }
             r << s;
         }
         return r;
@@ -263,7 +302,10 @@ public:
     void stop() {
         m_queue.clear();
         m_pieces.clear();
+#if SYNTHGUI_PROCESSES
         if (m_proc) m_proc->kill();
+#endif
+        if (m_inThread) toolthread::cancel();  // it ends at its next allocation or output, with 130
     }
 
 private:
@@ -281,7 +323,7 @@ private:
         bool direct = false;
         // without a shell when the command allows it: then the flow needs no bash (and no MSYS) at all. Elsewhere too when
         // the third-party tools are linked in (tools/embedded/): a shell would look for their separate executables
-#ifndef Q_OS_WIN
+#if !defined(Q_OS_WIN) && SYNTHGUI_PROCESSES
         if (!embedded::tools().empty())
 #endif
         {
@@ -308,6 +350,17 @@ private:
         if (code || m_pieces.isEmpty()) finishStep(code);
         else runPiece();
     }
+#if !SYNTHGUI_PROCESSES
+    void startProcess(const QString& exe, const QStringList&, const QString&, const QProcessEnvironment&) {
+        appendLog((exe + ": this system starts no programs; only the tools built into synthgui run here\n").toLocal8Bit());
+        pieceDone(127);
+    }
+    void runShell(const QString& cmd) {
+        appendLog(("no shell on this system for: " + cmd + "\n(a step runs here only as tools built into synthgui, cd, mkdir "
+                   "and cp, joined by &&)\n").toLocal8Bit());
+        pieceDone(127);
+    }
+#else
     void startProcess(const QString& exe, const QStringList& args, const QString& cwd, const QProcessEnvironment& env) {
         m_proc = new QProcess(this);
         m_proc->setProcessChannelMode(QProcess::MergedChannels);
@@ -334,6 +387,7 @@ private:
         m_proc->start(exe, args);
     }
     void runShell(const QString& cmd) { startProcess(bashPath(), {"-c", cmd}, m_p.work, toolEnvironment()); }
+#endif
     static QProcessEnvironment toolEnvironment() {
         QProcessEnvironment env = Project::bundled() ? Project::bundledEnvironment() : QProcessEnvironment::systemEnvironment();
 #ifdef Q_OS_WIN
@@ -375,6 +429,24 @@ private:
         if (prog == "cp") {
             if (w.size() < 2) return fail("cp: missing operand");
             const QString dst = path(w.takeLast());
+#ifdef Q_OS_IOS
+            // outside the app's container (the Sonata's /Volumes/SONATA/): an app writes there only into a folder the user
+            // has picked, a USB drive plugged into the phone for one (ios_export.h)
+            if (!QDir::cleanPath(dst).startsWith(QDir::homePath() + "/")) {
+                if (w.size() != 1) return fail("cp: one file at a time out of the app (to " + dst + ")");
+                const QString src = path(w.first());
+                if (!QFileInfo::exists(src)) return fail("cp: no " + src);
+                appendLog(("cp: " + QFileInfo(src).fileName() + " to " + dst + ", outside this app: pick the folder to copy "
+                           "it to (the drive, e.g. SONATA)\n").toLocal8Bit());
+                QPointer<FlowRunner> self(this);
+                iosCopyOut(src, QDir::cleanPath(dst), [self](bool ok, const QString& message) {
+                    if (!self) return;
+                    self->appendLog((message + "\n").toLocal8Bit());
+                    self->pieceDone(ok ? 0 : 1);
+                });
+                return;
+            }
+#endif
             for (const QString& s : w) {
                 const QString to = QFileInfo(dst).isDir() ? QDir(dst).filePath(QFileInfo(s).fileName()) : dst;
                 QFile::remove(to);
@@ -387,18 +459,29 @@ private:
         // a path as the step wrote it (CreateProcess adds .exe), or a name looked up on the tools' PATH
         QString exe = prog.contains('/') || prog.contains('\\') ? path(prog)
                     : QStandardPaths::findExecutable(prog, env.value("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts));
-        // a third-party tool linked into this program (tools/embedded/): this program with --tool, in a process of
-        // its own as the separate executable would be, so the package has one executable to sign
+        // a third-party tool linked into this program (tools/embedded/): on its thread in this process, so the
+        // package has one executable to sign and nothing starts a copy of it
         if (const embedded::Tool* t = embedded::forProgram(prog.toStdString())) {
-            appendLog(QString("(%1: the copy linked into synthgui)\n").arg(t->program).toLocal8Bit());
-            exe = QCoreApplication::applicationFilePath();
-            w.prepend(QString::fromUtf8(t->program));
-            w.prepend("--tool");
             // OpenSTA: tcl86.dll looks for Tcl's script library beside itself, which is now synthgui's directory
             const QString tcl = Project::repoRoot() + "/build-deps/prefix/lib/tcl8.6";
             if (!strcmp(t->program, "sta") && !env.contains("TCL_LIBRARY") && QFileInfo::exists(tcl + "/init.tcl"))
                 env.insert("TCL_LIBRARY", QDir::toNativeSeparators(tcl));
+#ifdef Q_OS_IOS
+            // LVS solves its questions on one session a hardware thread, each with its own copy of the design: on a phone
+            // that is the memory iOS ends the app for. Fewer, unless the step says how many
+            if (!strcmp(t->program, "lvs_equiv") && !w.contains("--jobs")) w << "--jobs" << QString::number(kIosLvsJobs);
+#endif
+            embedded::prepare(*t);
+            w.prepend(QString::fromUtf8(t->program));
+            runInThread(QString::fromUtf8(t->program), true, t->main, w, env, QString::fromUtf8(t->object));
+            return;
         }
+        // a build with the tools linked in runs no executable of theirs: one it lacks is an error, not build-deps' copy
+        if (!embedded::tools().empty())
+            if (const std::string name = embedded::linkable(prog.toStdString()); !name.empty())
+                return fail(QString::fromStdString(name) + ": not linked into this synthgui (SYNTHGUI_STATIC_TOOLS has no " +
+                            QString::fromStdString(name == "verilator_bin" ? "verilator" : name == "nextpnr-himbaechel" ? "nextpnr" :
+                                                   name == "openFPGALoader" ? "openfpgaloader" : name) + " object; scripts/tool-objects.sh makes it)");
         if (exe.isEmpty()) return fail(prog + ": command not found");
         startProcess(exe, w, m_cwd, env);
     }
@@ -421,20 +504,53 @@ private:
         return "/bin/bash";
 #endif
     }
-    // a built-in tool (tools/): this program with --tool, in a process of its own like the linked-in tools, so Stop
-    // stops it and the log shows what ran
+    // a built-in tool (tools/): on its thread in this process, like the linked-in tools
     static QString toolName(const QString& word) { return word.mid(1).replace('_', '-'); }
     void runBuiltin(const QString& text) {
         QStringList args = shellWords(text);
         args[0] = toolName(args[0]);
-        args.prepend("--tool");
-        startProcess(QCoreApplication::applicationFilePath(), args, m_cwd, toolEnvironment());
+        const auto fn = builtinTool(args[0]);
+        if (!fn) {
+            appendLog(QString("no built-in tool '%1'\n").arg(args[0]).toLocal8Bit());
+            pieceDone(127);
+            return;
+        }
+        runInThread(args[0], false, fn, args, toolEnvironment());
+    }
+    // the tool's own thread (toolthread.h); what it prints and its result come back to this thread, in that order
+    void runInThread(const QString& tool, bool linked, int (*fn)(int, char**), const QStringList& argv,
+                     const QProcessEnvironment& env, const QString& object = QString()) {
+        toolthread::Job j;
+        j.tool = tool;
+        j.object = object;
+        j.linked = linked;
+        j.main = fn;
+        j.argv = argv;
+        j.cwd = m_cwd;
+        j.env = env;
+        j.output = [this](const QByteArray& b) {
+            QMetaObject::invokeMethod(this, [this, b] { appendLog(b); }, Qt::QueuedConnection);
+        };
+        j.done = [this](int code) {
+            QMetaObject::invokeMethod(this, [this, code] {
+                m_inThread = false;
+                pieceDone(code);
+            }, Qt::QueuedConnection);
+        };
+        quint64 tid = 0;
+        m_inThread = true;
+        if (!toolthread::start(std::move(j), &tid)) {
+            m_inThread = false;
+            appendLog((tool + ": another tool is still running in synthgui\n").toLocal8Bit());
+            pieceDone(1);
+            return;
+        }
+        appendLog(QString("(%1: in synthgui, thread %2)\n").arg(tool).arg(tid).toLocal8Bit());
     }
     // the command for the log as it runs: a built-in tool (@name) and, when the step runs without a shell, a linked-in
-    // tool (tools/embedded/: its path in build-deps does not exist) as `synthgui --tool NAME`
+    // tool (tools/embedded/: its path in build-deps does not exist) by its name alone, as it runs inside this program
     static QString shownCommand(const QString& cmd, bool direct) {
         static const QRegularExpression lead("^(\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*)(\\S+)");
-        const QString self = QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName();
         QStringList out;
         for (const QString& seg : andSegments(cmd)) {
             const QRegularExpressionMatch m = lead.match(seg);
@@ -442,7 +558,7 @@ private:
             if (m.hasMatch() && isBuiltin(m.captured(2))) tool = toolName(m.captured(2));
             else if (m.hasMatch() && direct)
                 if (const embedded::Tool* t = embedded::forProgram(m.captured(2).toStdString())) tool = QString::fromUtf8(t->program);
-            out << (tool.isEmpty() ? seg : seg.left(m.capturedStart(2)) + self + " --tool " + tool + seg.mid(m.capturedEnd(2)));
+            out << (tool.isEmpty() ? seg : seg.left(m.capturedStart(2)) + tool + seg.mid(m.capturedEnd(2)));
         }
         return out.join("&&");
     }
@@ -465,6 +581,7 @@ private:
     QList<Step> m_queue;
     Step m_cur;
     QProcess* m_proc = nullptr;
+    bool m_inThread = false;  // a tool runs on its thread (runInThread)
     QList<Piece> m_pieces;
     QString m_cwd;  // where a step's `cd` has gone (runDirect)
     QFile m_logFile;

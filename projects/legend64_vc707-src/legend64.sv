@@ -17,7 +17,9 @@
 // instruction in X. A hardware page-table walker refills the two 8-entry TLBs through the data
 // port. Accessed/dirty bits are not written by hardware: a clear A bit, or a store through a
 // clear D bit, raises a page fault. ASIDs are not implemented (satp.ASID reads zero), so every
-// satp write and every sfence.vma flushes both TLBs.
+// satp write and every sfence.vma flushes both TLBs. With MMU = 0 satp holds only Bare (a write
+// asking for Sv39 is ignored, as the privileged spec allows), so the TLBs, the walker and the
+// permission checks are constant-false and synthesis drops them.
 //
 // Bus protocol, both ports: a request is accepted in a cycle where req && gnt. Read data comes
 // back with rvalid one or more cycles later; one read may be outstanding per port. Writes are
@@ -87,7 +89,8 @@ endmodule
 module legend64 #(
     parameter logic [63:0] RESET_PC = 64'h0000_0000_8000_0000,
     parameter int unsigned BHT_BITS = 9,
-    parameter int          TLB_ENTRIES = 8      // each of the two TLBs; a power of two
+    parameter int          TLB_ENTRIES = 8,     // each of the two TLBs; a power of two
+    parameter bit          MMU = 1'b1         // 0: no Sv39, satp is Bare only
 ) (
     input  logic        clk,
     input  logic        rst_n,
@@ -382,7 +385,7 @@ module legend64 #(
   logic [4:0]  ptw_fill_perm;
 
   assign eff_priv   = (mstatus_mprv && priv == PRV_M) ? mstatus_mpp : priv;
-  assign d_xlate    = satp_sv39 && eff_priv != PRV_M;
+  assign d_xlate    = MMU && satp_sv39 && eff_priv != PRV_M;
   assign d_noncanon = ea[63:39] != {25{ea[38]}};
   assign d_is_store = op_store || op_storefp || is_sc || is_amo_rmw;
   assign d_u_ok     = eff_priv == PRV_U ? dtlb_perm[3] : (!dtlb_perm[3] || mstatus_sum);
@@ -788,7 +791,7 @@ module legend64 #(
   assign want_fetch   = slot_free && cnt_next <= 3'd2 && !x_redir_slow && (!f_halt || any_redirect);
 
   assign fetch_vpn  = fetch_va[38:12];
-  assign i_xlate    = satp_sv39 && priv != PRV_M;
+  assign i_xlate    = MMU && satp_sv39 && priv != PRV_M;
   assign i_noncanon = fetch_va[63:39] != {25{fetch_va[38]}};
   assign i_perm_ok  = itlb_perm[2] && (priv == PRV_U ? itlb_perm[3] : !itlb_perm[3]);
   assign i_fault_now = i_xlate && (i_noncanon || (itlb_hit && !i_perm_ok) || (iptw_fault && iptw_fault_vpn == fetch_vpn));
@@ -943,6 +946,7 @@ module legend64 #(
         end
         default: ptw_state <= P_IDLE;
       endcase
+      if (!MMU) ptw_state <= P_IDLE;  // no walker: the state is the reset value, folded away
       if (any_redirect && ptw_busy && ptw_for_i) ptw_kill <= 1'b1;
       if (x_done || x_trap) d_ptw_fault <= 1'b0;
 
@@ -1061,7 +1065,7 @@ module legend64 #(
             12'h142: scause <= csr_wdata;
             12'h143: stval <= csr_wdata;
             12'h144: if (mideleg_s) mip_ssip <= csr_wdata[1];
-            12'h180: if (csr_wdata[63:60] == 4'd0 || csr_wdata[63:60] == 4'd8) begin
+            12'h180: if (csr_wdata[63:60] == 4'd0 || (MMU && csr_wdata[63:60] == 4'd8)) begin
               satp_sv39 <= csr_wdata[63];
               satp_ppn  <= csr_wdata[43:0];
             end
