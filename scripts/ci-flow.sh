@@ -13,7 +13,8 @@
 #
 # Besides the steps, two things are checked, because a step exiting 0 does not say the result is still the right one:
 #   timing    nextpnr meets every clock target: the last "Max frequency" line of each clock says PASS (nextpnr exits 0 when it
-#             does not, as the projects pass --timing-allow-fail); a design with no clock at all passes;
+#             does not, as the projects pass --timing-allow-fail); a design with no clock at all passes; a project listed in
+#             ci/timing-allow-fail.txt (PROJECT reason) has its miss shown, with the reason, and not counted as a failure;
 #   roms      the ROMs the synthesis made, written back into the routed FASM from their own files, change nothing;
 #   baseline  the frames (the bitstream's content) are the ones recorded in ci/expected/<platform>.txt (<platform> is `uname -s`-`uname -m`).
 #             The same inputs give the same bitstream on one machine, so a change in the hash is a change in the flow: a tool,
@@ -60,6 +61,7 @@ timing_check() {
 }
 
 skipped_steps() { [ -f ci/skip-steps.txt ] && awk -v p="$1" '!/^#/ && $1==p {print $2}' ci/skip-steps.txt; }
+timing_allowed() { [ -f ci/timing-allow-fail.txt ] && awk -v p="$1" '!/^#/ && $1==p {$1=""; sub(/^ +/, ""); print; exit}' ci/timing-allow-fail.txt; }
 skip_reason() { awk -v p="$1" -v s="$2" '!/^#/ && $1==p && $2==s {$1=$2=""; sub(/^ +/, ""); print}' ci/skip-steps.txt; }
 
 # the recorded hash and tools key ("" if the line predates keys) of a project's artifact
@@ -98,6 +100,8 @@ for name in "$@"; do
     if [ -f "$work/pnr.status" ]; then
         if t=$(timing_check "$work"); then
             printf '| %s | timing | %s | |\n' "$name" "$t" | tee -a "$summary"
+        elif [ "${t#no }" = "$t" ] && why=$(timing_allowed "$name") && [ -n "$why" ]; then
+            printf '| %s | timing | missed, allowed (%s): %s | |\n' "$name" "$why" "$t" | tee -a "$summary"
         else
             printf '| %s | timing | **FAILED** %s | |\n' "$name" "$t" | tee -a "$summary"
             failed+=("$name/timing")

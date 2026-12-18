@@ -75,7 +75,7 @@
       "label": "Synthesize"
     },
     {
-      "command": "{nextpnr} --device {part} -o xdc={xdc} --json {json} -o fasm={fasm} -o placement={placement} --write {routed} --sdf {sdf} {nextpnr_flags}",
+      "command": "{nextpnr} --device {part} -o xdc={xdc} --json {json} -o fasm={fasm} -o placement={placement} --write {routed} --sdf {sdf} {nextpnr_flags} --placer static -o static-legaliser=window -o static-refine=dp+sa -o carry-di-bypass=off -o ff-routethru=off -o carry-s-keep=1 -o carry-cyinit-const=1 -o join-rule=on",
       "id": "pnr",
       "label": "Place & Route"
     },
