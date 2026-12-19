@@ -1,0 +1,908 @@
+# written by scripts/authors.sh from each component's git history: by surname, bots left out
+== synthgui|the flow and this app|
+Jonathan Kimmitt
+== Verilator|synthesis|verilator
+24bit-xjkp
+404allen404
+Gilberto Abram
+Thomas Dybdahl Ahle
+Aisha
+Leandro Ajo
+Thomas Aldrian
+Felipe Paiva Alencar
+Alexander
+Lucas Amaral
+Andrii Andrieiev
+Andrii
+anonkey
+apocelipes
+Valentin Atepalikhin
+Audiy
+Philip Axer
+Gökçe Aydos
+Chris Bachhuber
+Adam Bagley
+James Bailey
+Robert Balas
+Matthew Ballance
+Surya Teja Bandlamudi
+Ricardo Barbedo
+Ilya Barkov
+Kaleb Barrett
+Marco Bartoli
+Daniel Bates
+Raj bazx
+Rahul Behl
+Steven Bellock
+Jeremy Bennett
+Jean Berniolles
+Victor Besyakov
+Rajesh Bhagwat
+Kritik Bhimani
+Krzysztof Bieganski
+Artur Bieniek
+Michael Bikovitsky
+Piotr Binkowski
+Peter Birch
+Johan Bjork
+Tymoteusz Blazejczyk
+Joel Bodenmann
+Jared Bold
+Krzysztof Boronski
+Krzysztof Boroński
+Paul Bowen-Huggett
+Byron Bradley
+Maarten De Braekeleer
+Marco Brambilla
+Liam Braun
+Nick Brereton
+Lane Brooks
+Thomas Brown
+Congcong Cai
+Iru Cai
+Andrea Calabrese
+Paul Campbell
+Julian Carrier
+CatalpaEel
+Sebastien Van Cauwenberghe
+Nathan Chandrasekar
+Marcel Chang
+Xia Chao
+Aliaksei Chapyzhenka
+Chih-Mao Chen
+Guokai Chen
+Kefa Chen
+Yangyu Chen
+Hennadii Chernyshchyk
+Chili Chips
+Wei-Lun Chiu
+Bartłomiej Chmiel
+Hongseok Choi
+Sergey Chusov
+Chykon
+John Coiner
+Luca Colagrande
+Keith Colbert
+Benjamin Collier
+Cookie
+Quentin Corradi
+Gianfranco Costamagna
+february cozzocrea
+Patrick Creighton
+Sean Cross
+Michal Czyz
+Lukasz Dalek
+Kamil Danecki
+Eduardo Schwarz Danni
+Olivier DArcy
+Julian Daube
+Greg Davill
+Peter Debacker
+Xavier Delacour
+John Demme
+Anthony Donlon
+Larry Doolittle
+Dragon-Git
+Jonathan Drolet
+Jose Drowne
+Ahmed El-Mahmoudy
+emmettifelts
+Sergey Fedorov
+Udi Finkelstein
+Marco Frank
+Noam Gallmann
+Mostafa Gamal
+Vito Gamberini
+Mateusz Gancarz
+David Garau
+Aviral Garg
+Flavio Gazzetta
+Glen Gibb
+Andrei Girjoaba
+Szymon Gizler
+Mariusz Glebocki
+Rowan Goemans
+Tomasz Gorochowik
+Shubham Gotawade
+Sergi Granell
+Nathan Graybeal
+Dominick Grochowina
+Driss Hafdi
+Demin Han
+James Hanlon
+David Harris
+Christian Hecken
+Harald Heckmann
+Robin Heinemann
+Stephen Henry
+Jamey Hicks
+hjsanjana
+Pierre-Henri Horrein
+David Horton
+Peter Horvath
+Shou-Li Hsu
+Teng Huang
+Steven Hugg
+HungMingWu
+James Hutchinson
+Tim Hutt
+Edgar E. Iglesias
+Jamie Iles
+Fuad Ismail
+Tom Jackson
+Zubin Jain
+jalcim
+Marlon James
+Szymon Jędras
+Moubarak Jeje
+Tobias Jensen
+Eyck Jentzsch
+HyungKi Jeong
+Iztok Jeras
+Pawel Jewstafjew
+johnjohnlin
+William D. Jones
+Lim Jooyoung
+Jotego
+Sumanth Kadiyala
+Muzaffer Kal
+Kanad Kanhere
+Madhusudan Kannan
+Matthias J. Kannwischer
+Pieter Kapsenberg
+Rafal Kapuscik
+Fabian Keßler-Schulz
+Saqib Khan
+John Khoo
+Michael Killough
+Hyeonggyu Kim
+Jonathan Kimmitt
+Kevin Kiningham
+Cameron Kirk
+Aleksander Kiryk
+Pawel Klopotek
+Nathan Kohagen
+Pawel Kojma
+Avinash Kollu
+Andrei Kostovski
+Adam Kostrzewski
+Varun Koyyalagunta
+Arkadiusz Kozdra
+Markus Krause
+Natan Kreimer
+Nikolai Kumar
+Andreas Kuster
+Sergey Kvachonok
+Edmund Lam
+Joshua Leahy
+David Ledger
+Jaeuk Lee
+Larry Lee
+Yoda Lee
+Michaël Lefebvre
+Brian Li
+Yilin Li
+Zixi Li
+Brdr Life
+Ícaro Lima
+Yu-Sheng Lin
+Jens Yuechao Liu
+Jiuyang Liu
+Joey Liu
+Juntao Liu
+Yu-Cheng Liu
+Geza Lore
+Jose Loyola
+M2kar
+Grzegorz Maciaszek
+Yasir Mahmud
+Oleh Maksymenko
+Tom Manner
+Julien Margetts
+Tyrone Marhguy
+Kristof Marien
+Unai Martinez-Corral
+Adrien Le Masle
+Yves Mathieu
+Wolfgang Mayerwieser
+Tynan McAuley
+Jordan McConnon
+Conor McCullough
+Aidan McNay
+Eric Mejdrich
+Jake Merdich
+David Metz
+Jakub Michalski
+Miguel
+Miodrag Milanović
+Andrew Miloradovsky
+Peter Monsson
+Anthony Moore
+Rodrigo Batista de Moraes
+Stuart Morris
+Eric Müller
+Mike Murunov
+Nathan Myers
+Furqan Nadir
+Doha Nam
+Tracy Narine
+Felix Neumärker
+Trung Nguyen
+Toru Niina
+Yossi Nivin
+Hajime Noborito
+Petr Nohavica
+Andrew Nolte
+Joseph Nwabueze
+Kevin Nygaard
+Patrick O'Neill
+Kuba Ober
+Krzysztof Obłonczek
+Danny Oler
+Christopher Onyiuke
+Mouad Ouroui
+Leela Pakanati
+Vincent Palatin
+James Pallister
+Vassilis Papaefstathiou
+Vikash Patel
+Karel Peeters
+Risto Pejašinović
+Hugo Peters
+Morten Borup Petersen
+Nolan Poe
+George Polack
+Mike Popoloski
+Aylon Chaim Porat
+Rich Porter
+Nikolay Puzanov
+Han Qi
+Jiacheng Qian
+Marshal Qiao
+Raynard Qiao
+qinkejiu
+Nandu Raj
+Yash Raj
+Kamil Rakoczy
+Drew Ranck
+Chris Randall
+Rasfunk
+Sunimali Rathnayake
+Josh Redford
+Samuel Riedel
+Paul Rigge
+Eric Rippey
+Drew Risinger
+Michael Rogenmoser
+Ludwig Rogiers
+Arthur Rosa
+Tobias Rosenkranz
+Ryszard Rozak
+Dan Ruelas-Petrisko
+Huang Rui
+Graham Rushton
+Eddie Rydell
+Muhammad Saad
+Shriyans Sahoo
+Saksham
+Adrian Sampson
+Josep Sans
+Thomas Santerre
+Dave Sargeant
+Martin Schmidt
+Jonathan Schröter
+Julie Schwartz
+Yogish Sekhar
+Shashvat
+Zhou Shen
+Zhouyi Shen
+Aditya Shevade
+James Shi
+Fan Shupei
+Ethan Sifferman
+Vladimir Silyaev
+Ameya Vikram Singh
+Frans Skarman
+Bartosz Skorowski
+Mladen Slijepcevic
+Graeme Smecher
+Garrett Smith
+Gus Smith
+Tim Snyder
+Wilson Snyder
+Maciej Sobkowski
+Alex Solomatnikov
+Flavien Solt
+Eunseo Song
+Jeffrey Song
+Jesús Alberto López Soto
+spomatasmd
+Martin Stadler
+David Stanford
+Krzysztof Starecki
+Patrick Stewart
+Todd Strader
+Jean-Nicolas Strauss
+Matt Stroud
+Deanyone Su
+Udaya Raj Subedi
+sumpster
+Qingyao Sun
+Gustav Svensk
+Rupert Swarbrick
+Jevin Sweval
+Paul Swirhun
+Krzysztof Sychla
+Katerina Syrigonaki
+Eryk Szpotański
+Yutetsu Takatsukasa
+Jesse Taube
+Drew Taussig
+Christopher Taylor
+Michael Bedford Taylor
+Sören Tempel
+Justin Thiel
+Tudor Timi
+Topa Topino
+Àlex Torregrosa
+David Turner
+Francesco Urbani
+Kornel Uriasz
+Ashvin Vaidyanathan
+Martin Velay
+Srinivasan Venkataramanan
+Chandra Venkatesan
+Yuri Victorovich
+Ivan Vnučec
+Andrew Voznytsa
+Holger Waechtler
+Philipp Wagner
+Cameron Waite
+Stefan Wallentowitz
+Chuxuan Wang
+Yilou Wang
+Zhanglei Wang
+Jakub Wasilewski
+John Wehle
+Jiangjie Weng
+Marco Widmer
+Don Williamson
+Jan Van Winkel
+Max Wipfli
+Martijn Wobbes
+Tobias Wölfel
+Paul Wright
+Michael Wrighton
+Gengyang Xu
+Guangyuan Xu
+Jie Xu
+Jinyan Xu
+Pengcheng Xu
+Yan Xu
+Yinan Xu
+Yanglin Xun
+Shogo Yamazaki
+Felix Yan
+Zhen Yan
+Ibrahim Burak Yorulmaz
+Igor Zaworski
+Simon Zhang
+Xi Zhang
+Xiaoyu Zhang
+Alex Zhou
+Huanghuang Zhou
+Jiamin Zhu
+Nazar Zibilyuk
+Ryan Ziegler
+Lan Zongwei
+林俊杰
+أحمد المحمودي
+== nextpnr|placement and routing|nextpnr
+airskywater
+Dave Anderson
+Sean Anderson
+Tim 'mithro' Ansell
+Carlos Venegas Arrabé
+Hans Baier
+Serge Bazanski
+Sergiusz Bazanski
+Andrew Bell
+bin
+Sebastian Birke
+Jared Boone
+Ed Bordin
+Pierre-Yves Le Borgne
+Krzysztof Boronski
+Michael Buesch
+bwisn
+Dan Callaghan
+Tim Callahan
+Catherine
+Chili.Chips
+Kelvin Chung
+Alessandro Comodi
+Marcus Comstedt
+Ashe Connor
+David Corrigan
+Balint Cristian
+Sean Cross
+Patrick Dähne
+Greg Davill
+Tanguy Dietrich
+Larry Doolittle
+dragonmux
+DuClare
+Maciej Dudek
+Arnaud Durand
+egorxe
+Erika
+Vegard Storheil Eriksen
+Aritz Erkiaga
+Janos Farkas
+Christian Fibich
+Josef Gajdusek
+Olivier Galibert
+Ben Gamari
+José Miguel Sánchez García
+gatecat
+gitRaiku
+gmanricks
+Gwenhael Goavec-Merou
+Rowan Goemans
+gojimmypi
+Tarik Graba
+Nathaniel Graff
+Adam Greig
+Per Grön
+Karol Gugala
+Darrell Harmon
+Robin Ole Heinemann
+HeroesLament
+Verneri Hirvonen
+Jasper Homann
+Franck Houssen
+Eddie Hung
+Yehowshua Immanuel
+Irides
+Rangel Ivanov
+jdavidberger
+Adrian Jeakins
+Matt Johnston
+William D. Jones
+Marcel Jung
+Justin
+Jonas K.
+Jonas Karg
+Florent Kermarrec
+Jonathan Kimmitt
+Meinhard Kissich
+kittennbfive
+Aidan Klein
+Chandler Klüser
+Marcin Kościelnicki
+Jan Kowalewski
+Darren Kulp
+Maciej Kurc
+Wladimir J. van der Laan
+laanwj
+Lushay Labs
+LAK132
+Rob Landley
+David Lattimore
+Alexander Lent
+Karl Ljungkvist
+Lofty
+Lunaphied
+Will MacCormack
+Martin
+Maya
+Maik Merten
+Michael
+Tomasz Michalak
+Miodrag Milanovic
+Alyssa Milburn
+Kamyar Mohajerani
+Leo Moser
+mrcmry
+mtnrbq
+Tobias Müller
+Sylvain Munaut
+Aki Van Ness
+Jonathan Neuschäfer
+Michael Offel
+Saviour Owolabi
+Tim Pambor
+Adrien Prost-Boucle
+Nathaniel Quillin
+Justin Rajewski
+Simon Richter
+Stefan Riesenberger
+Thomas W Rodgers
+Arjen Roodselaar
+Keith Rothman
+Adam Sampson
+Ross Schlaikjer
+Simon Schubert
+Daniel Serpell
+Frans Skarman
+Gabriel Somlo
+Benjamins Stürz
+sylefeb
+TG
+tgingold
+Ezra Thomas
+Jonas Thörnblad
+Jason Thorpe
+tux3
+Tyler
+uis
+Patrick Urban
+Pedro Vanzella
+Dmitrii Vasilev
+via
+Pepijn de Vos
+Mike Walters
+Robb Walters
+Wanda
+Robert Ward
+Claire Xenia Wolf
+Gary Wong
+YRabbit
+Mateusz Zalega
+Icenowy Zheng
+ZipCpu
+梅见月七
+== Project X-Ray|bitstream generation|xc7frames2bit
+Syed Tousif Ahmed
+Alon
+Rick Altherr
+Abhishek Anand
+Tim 'mithro' Ansell
+Carlos Venegas Arrabé
+AssassinK786
+Hans Baier
+Andrew Butt
+Tim Callahan
+Alessandro Comodi
+Lukasz Dalek
+Davide
+Dusty DeWeese
+Daniel Estévez
+Christian Fibich
+gatecat
+Michael Gielda
+Gwenhael Goavec-Merou
+Jeff Goeders
+Karol Gugala
+Felix Held
+HeroesLament
+Mehdi Khairy
+Jonathan Kimmitt
+Mitja Kleider
+Jan Kowalewski
+Maciej Kurc
+litghost
+Bastian Löher
+Sarah Maddox
+Unai Martinez-Corral
+John Mcmaster
+John McMaster
+Jake Mercer
+Oguz Meteer
+Tomasz Michalak
+Herbert Poetzl
+Adrien Prost-Boucle
+Kamil Rakoczy
+rapha
+regymm
+Ben Reynwar
+Leonardo Romor
+Dennis Schmidt
+Daniel Schultz
+Paul Schulz
+Ken Shirriff
+Steve
+Ian Taras
+Other Tim
+Dmitrii Vasilev
+Dominik Wernberger
+Robert Winkler
+Claire Xenia Wolf
+== prjxray-db|the 7-series device database|
+Tim 'mithro' Ansell
+Carlos Venegas Arrabé
+AssassinK786
+Hans Baier
+Roland Coeurjoly
+Tanguy Dietrich
+HeroesLament
+Florent Kermarrec
+Jonathan Kimmitt
+litghost
+Khush Vasudeo Patil
+regymm
+Dmitrii Vasilev
+== OpenSTA|static timing analysis|sta
+Abdelrahman
+ambd161
+Vitor Bandeira
+Friedrich Beckmann
+Krzysztof Bieganski
+Jan Bylicki
+James Cherry
+Abhinav Choudhary
+Christian Costa
+Balint Cristian
+Brian Degnan
+Pâris Douady
+Drew
+dsengupta0628
+G
+Mohamed Gaber
+Peter Gadfort
+Mateusz Gancarz
+Øyvind Harboe
+Mike Inouye
+Kazuto Iris
+Jaehyun Kim
+Minju Kim
+Jonathan Kimmitt
+Arthur Koucher
+Rasmus Munk Larsen
+Stan Lee
+Akash Levy
+Drew Lewis
+Matt Liberty
+Logikable
+Ethan Mahintorabi
+James Molloy
+Eder Monteiro
+Cho Moon
+nataliakokoromyti
+Jeff Ng
+Robert O'Callahan
+Masanori Ogino
+Dan Petrisko
+Martin Povišer
+Cayetano Santos
+Deepashree Sengupta
+Joao Luis Sombrio
+Parallax Support
+Ubuntu
+Harsh Vardhan
+Waylander
+Andreas Wendleder
+wuheng01
+Henner Zeller
+== fasm2netlist|layout versus schematic|lvs_equiv
+Carlos Venegas Arrabé
+Jonathan Kimmitt
+== openFPGALoader|JTAG programming|openfpgaloader
+Laila A.
+abacomartin
+AEW2015
+alec
+Gonzalo Avila Alterach
+ame-essi-instr
+Sean Anderson
+Marcus Andrade
+Andy
+arthomnix
+atmgnd
+Julio Nunes Avelar
+aWZHY0yQH81uOYvH
+Hans Baier
+balika011
+Ricardo Barbedo
+Andreas Bergmann
+Dave Berkeley
+Martin Beynon
+J Biemar
+blurbdust
+bma
+Denis Bodor
+Uwe Bonnes
+Ed Bordin
+Martin Braun
+Francisco Ayala Le Brun
+Giovanni Bruni
+Simon Buhrow
+Martin C
+Catherine
+ced2911
+Jiajie Chen
+Rui Chen
+Zhongyi Chen
+chenzhuoyu
+Stéphane Chevigny
+Dvir Cohen
+Marcus Comstedt
+Balint Cristian
+Cyao
+cyrozap
+Hirosh Dabui
+Thomas Daede
+Vadzim Dambrouski
+Michael Davidsaver
+Greg Davill
+Andrew Dennison
+dettus
+Nicholas Dietz
+Vasilev Dmitrii
+Maciej Dudek
+Dusk
+Patrick Dussud
+Gustavo Buzogany Eboli
+Anders Ejdeling
+Niklas Ekström
+Emard
+Fred Emmott
+Maik Ender
+Vegard Storheil Eriksen
+Mark Featherston
+Udi Finkelstein
+fisherdog4
+fllu
+Miguel Flores-Acton
+Frozen
+Andreas Galauner
+Olivier Galibert
+José Miguel Sánchez García
+gatecat
+Giuseppe Gebbia
+germaneguise
+gHashTag
+Dennis Gnad
+Gwenhael Goavec
+Gwenhael Goavec-Merou
+Mike Goelzer
+gojimmypi
+Henry Gomersall
+GpGb
+Karol Gugala
+haomjc
+Till Harbaum
+Lucas Hartmann
+Lucas Vinicius Hartmann
+Craig Haywood
+hennomann
+Diego Herranz
+Verneri Hirvonen
+Clemens Horch
+George Huebner
+hycrypt
+aisuneko icecat
+Kenta Ida
+Shareef Jalloq
+japm48
+jeanbie0
+jgroman
+Satya Jhaveri
+Haakan T Johansson
+William D. Jones
+Franck Jullien
+Evan Kahn
+kalata23
+Georgios Karnas
+Vadim Kaushan
+Dave Keeshan
+Rony Kelner
+Florent Kermarrec
+Jonathan Kimmitt
+Chandler Klüser
+Benjamin Koch
+Steven Koo
+Vlatko Kosturjak
+Pavel Kuzmin
+letaldev
+Mike Lewis
+Junhui Liu
+Bastian Löher
+Alen Luin
+Sebastian Marsching
+Fabien Marteau
+Unai Martinez-Corral
+Christoph Metzner
+MiO
+Miqeo
+Charles-Henri Mousset
+Sylvain Munaut
+MYJ695
+ND-00
+Petr Nechaev
+Neo
+Jonathan Neuschäfer
+Maciej Nowak
+nulltek
+Colin O'Flynn
+Viktor P
+Emmanuel Pacaud
+Tim Paine
+parker-research
+Alberto Perro
+Peter-van-Tol
+Kjell Peterson
+phdussud
+Martin Pittermann
+Stéphane Potvin
+r4d10n
+Stefan Reinauer
+Mario Reisinger
+Rodrigo Rengifo
+Torsten Reuschel
+RGD2
+rkebelj
+Hansem Ro
+Rengifo, Rodrigo
+Hannes Rüger
+Stephan Ruloff
+sab
+Selim Sandal
+Cayetano Santos
+Michael Schenk
+Nicolas Schodet
+sgoadhouse
+Michal Sieron
+sigmaeo
+Saurabh Singh
+Alexey Starikovskiy
+Greg Steiert
+Billy Stevens
+steward_fu
+steward-fu
+summer
+TarikHamedovic
+TG
+Jean Thomas
+Matt Thompson
+Tomserv-512
+uint69-t
+uis
+ultraembedded
+umarcor
+unbtorsten
+Patrick Urban
+vbuitvydas
+Staf Verhaegen
+vlad1k337
+Jernej Volk
+Pepijn de Vos
+Kevin Wang
+wdevore
+Dominik Wernberger
+Rod Whitby
+Nate White
+Cedric de Wijs
+Andrew E Wilson
+Joshua Wise
+wonderfullook
+wuhanstudio
+Xiretza
+zhangyh
+Icenowy Zheng
+ZhiYuanNj
+Chuang Zhu
+Yao Zi
+== CUDD|decision diagrams, in OpenSTA|sta
+Matt Liberty
+Fabio Somenzi

@@ -9,5 +9,7 @@
     <file>icon/synthgui-64.png</file>
     <file>icon/synthgui-128.png</file>
     <file>icon/synthgui-256.png</file>
+    <!-- the splash screen's and the About dialog's credits: scripts/authors.sh writes it -->
+    <file>authors.txt</file>
   </qresource>
 </RCC>

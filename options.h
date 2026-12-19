@@ -85,6 +85,12 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "so it spends area on the paths that fail; the pass with the best worst slack is the one written.  One "
          "unless set; 0 keeps the first pass (analysis and fanout copies only).  Needs timing analysis on.",
          "", 0, 10},
+        {"synth.bram_threshold", "Largest memory in LUTs (words)", OptionSpec::Int, "512",
+         "--map-only-bram-threshold {}", true,
+         "A synchronous-read memory of up to this many words is built from LUTs (RAM64X1D, or RAM256X1S "
+         "for a ROM) rather than block RAM; a deeper one takes RAMB36 tiles.  Its initial contents go in "
+         "the LUTs, out of reach of the image step.  512 when not set; 0 puts every such memory in block RAM.",
+         "", 0, 32768},
         {"synth.max_fanout", "Largest net fanout", OptionSpec::Int, "32", "--map-only-max-fanout {}", true,
          "A LUT or register driving more loads than this is copied until none does (0: no limit).  "
          "32 when timing analysis is on and this is not set, else no limit.", "", 0, 100000},
@@ -92,13 +98,18 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "After the timing-driven passes, move logic across flip-flops from the late side to the side with "
          "time in hand, forward (a LUT reading only flip-flops of one clock, enable and reset goes in front "
          "of them) or backward (a late flip-flop goes behind the LUT that drives it); each round is kept "
-         "only if the analysis of the result is better.  Retimed flip-flops are named _fret / _bret and no "
-         "longer pair by name with the source's registers.  Needs timing analysis on.", "", 0, 32},
+         "only if the analysis of the result is better.  Retiming aims at the timing margin, not just the "
+         "period, so a larger margin moves more.  Retimed flip-flops are named _fret / _bret and no "
+         "longer pair by name with the source's registers.  Needs timing analysis on.", "", 0, 1000},
         {"synth.timing_margin", "Timing margin (ns)", OptionSpec::Real, "1", "--map-only-timing-margin {}", true,
          "How much the timing-driven passes aim to beat the constraints by, leaving room for routing; "
          "a fifth of the period when not set.", "", 0, 100},
         {"synth.period", "Clock period without an XDC (ns)", OptionSpec::Real, "10", "--map-only-period {}", true,
          "Time every clock at this period when the XDC constrains none, or the project has no XDC.", "", 0.1, 1e6},
+        {"synth.retime_dir", "Retiming direction", OptionSpec::Choice, "forward", "--map-only-retime-{}", true,
+         "With register retiming on, restrict its moves to one direction (both when not set).",
+         "forward|Forward only: a LUT reading only flip-flops goes in front of them\n"
+         "backward|Backward only: a late flip-flop goes behind the LUT that drives it"},
 
         // ---- synthesis: Verilator's warnings, each one checked is not reported
         {"synth.warn.WIDTHTRUNC", "WIDTHTRUNC: value truncated to a narrower target", OptionSpec::Bool, "1", "-Wno-WIDTHTRUNC", false,
@@ -127,10 +138,16 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "A <= assignment in a combinational block."},
         {"synth.warn.IMPLICIT", "IMPLICIT: implicitly declared net", OptionSpec::Bool, "1", "-Wno-IMPLICIT", false,
          "A net used without a declaration."},
+        {"synth.warn.USEBEFOREDECL", "USEBEFOREDECL: signal used before its declaration", OptionSpec::Bool, "1",
+         "-Wno-USEBEFOREDECL", false,
+         "A wire, reg or parameter read above the line that declares it.  Verilator stops on it (an error, "
+         "not a warning) for nets and variables since November 2026 (#9347); RTL that other tools accept "
+         "often does this.  Checked, it is neither reported nor an error."},
 
         // ---- place and route: nextpnr-himbaechel (xilinx)
         {"pnr.placer", "Placer", OptionSpec::Choice, "heap", "--placer {}", true,
-         "Analytic (HeAP) or simulated annealing.", "heap|HeAP (analytic)\nsa|Simulated annealing"},
+         "Analytic (HeAP), simulated annealing, or static (electrostatic; routes the dense Sonata builds HeAP does not).",
+         "heap|HeAP (analytic)\nsa|Simulated annealing\nstatic|Static (electrostatic)"},
         {"pnr.no_tmdriv", "No timing-driven placement", OptionSpec::Bool, "1", "--no-tmdriv", true,
          "Place for wirelength only."},
         {"pnr.timingweight", "Placer timing weight", OptionSpec::Int, "100", "--placer-heap-timingweight {}", true,
@@ -140,6 +157,10 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "Push cells out of regions whose routing is congested."},
         {"pnr.cong_weight", "Congestion weight", OptionSpec::Real, "1.0", "--placer-heap-congestion-weight {}", true,
          "How hard congested tiles are penalised under congestion spreading.", "", 0, 100},
+        {"pnr.beta", "Placement density (HeAP beta)", OptionSpec::Real, "0.7", "--placer-heap-beta {}", true,
+         "The most a region may be filled before HeAP spreads it (nextpnr's default is 0.9).  On the 4-lane "
+         "miner 0.7 with congestion spreading cut wirelength below Vivado's and routed at 97.8 MHz, against "
+         "90.6 with the spreading alone; without the spreading, 0.7 stalls in the legaliser.", "", 0.1, 1},
         {"pnr.delay_matrix", "Delay model", OptionSpec::Text, "build", "-o delay-matrix={}", true,
          "Interconnect delay estimates for placement: build (measure them), off (the tuned formula), "
          "or a file that caches the measured table."},
@@ -158,6 +179,18 @@ inline const std::vector<OptionSpec>& optionSpecs() {
          "makes a deep ROM read correctly on the board; about doubles placement time.  On by default only "
          "where the clock delays are measured (xc7vx485t); force runs it on any die.",
          "on|On (measured dies)\noff|Off\nforce|Force: on any die"},
+        {"pnr.no_replicate", "No flip-flop replication", OptionSpec::Bool, "1", "-o replicate=off", true,
+         "Leave alone a flip-flop whose loads the placement spread apart, rather than splitting it into copies "
+         "near each cluster (<cell>$dup<n>, proved by LVS).  The 4-lane miner routes with it off."},
+        {"pnr.no_sparse_refine", "No DSP / block RAM site refinement", OptionSpec::Bool, "1",
+         "-o sparse-refine=off", true,
+         "Skip moving each DSP and block RAM to the nearest free site that shortens its nets, which on the miner "
+         "brings DSPs to 9-11 tiles from their adders instead of 27-62."},
+        {"pnr.no_carry_di_bypass", "No carry DI bypass", OptionSpec::Bool, "1", "-o carry-di-bypass=off", true,
+         "Feed a CARRY4's DI inputs through a buffer LUT rather than on the bypass pin.  On cdc6000 the bypass "
+         "made the block RAM placement pass worse (routed 55.9 MHz against 59.2 off, four seeds)."},
+        {"pnr.no_ff_routethru", "No flip-flop route-throughs", OptionSpec::Bool, "1", "-o ff-routethru=off", true,
+         "Never feed a flip-flop through an idle LUT; for comparison, it has measured no effect on timing."},
         {"pnr.router", "Router", OptionSpec::Choice, "router2", "--router {}", true,
          "router2 is the faster, congestion-negotiating router.", "router2|router2\nrouter1|router1"},
         {"pnr.tmg_ripup", "Timing-driven rip-up", OptionSpec::Bool, "1", "--tmg-ripup", true,

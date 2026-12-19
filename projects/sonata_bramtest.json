@@ -30,6 +30,7 @@
   "sources": [
     "{root}/projects/sonata_bramtest-src/top.v",
     "{root}/projects/sonata_bramtest-src/bramtest.v",
+    "{root}/projects/sonata_bramtest-src/lutram.v",
     "{root}/projects/sonata-lib/lcd_dbg.v",
     "{root}/projects/sonata-lib/lcd_font.v",
     "{root}/projects/sonata-lib/lcd_init_rom.v"
@@ -105,6 +106,7 @@
     "synth.warn.UNOPTFLAT": "1",
     "synth.warn.TIMESCALEMOD": "1",
     "synth.warn.SPECIFYIGN": "1",
+    "synth.warn.USEBEFOREDECL": "1",
     "synth.timing": "1"
   },
   "family": "artix7"

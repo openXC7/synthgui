@@ -52,7 +52,7 @@
   "verilator_root": "{prefix}/share/verilator",
   "xilinx_stubs": "{root}/xc7/cells_sim.v {root}/xc7/cells_xtra.v",
   "nextpnr": "{builds}/nextpnr/nextpnr-himbaechel",
-  "nextpnr_flags": "--placer-heap-beta 0.7 --placer-heap-congestion-spread -o replicate=off --router router2 --timing-allow-fail -o hold-fix",
+  "nextpnr_flags": "--placer static -o bram-place=off -o replicate=off --router router2 -o hold-fix=8 --seed 2 --timing-allow-fail -o static-legaliser=window -o static-refine=dp+sa",
   "prjxray_db": "{deps}/prjxray-db",
   "lvs_equiv": "{builds}/fasm2netlist/lvs_equiv",
   "sta": "{prefix}/bin/sta",
@@ -115,7 +115,16 @@
     "synth.warn.UNOPTFLAT": "1",
     "synth.warn.TIMESCALEMOD": "1",
     "synth.warn.SPECIFYIGN": "1",
-    "synth.timing": "1"
+    "synth.warn.USEBEFOREDECL": "1",
+    "synth.timing": "1",
+    "pnr.placer": "static",
+    "pnr.extra": "-o static-legaliser=window -o static-refine=dp+sa",
+    "pnr.no_replicate": "1",
+    "pnr.bram_place": "off",
+    "pnr.router": "router2",
+    "pnr.hold_fix": "8",
+    "pnr.seed": "2",
+    "pnr.allow_fail": "1"
   },
   "bpi_bridge_dir": "~/synthgui-work/vc707_bpi_bridge"
 }

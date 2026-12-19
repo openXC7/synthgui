@@ -77,7 +77,7 @@
     {
       "id": "pnr",
       "label": "Place & Route",
-      "command": "{nextpnr} --device {part} -o xdc={xdc} --json {json} -o fasm={fasm} -o placement={placement} --write {routed} --sdf {sdf} {nextpnr_flags}"
+      "command": "{nextpnr} --device {part} -o xdc={xdc} --json {json} -o fasm={fasm} -o placement={placement} --write {routed} --sdf {sdf} {nextpnr_flags} --placer static -o static-legaliser=window -o static-refine=dp+sa -o ff-routethru=off -o sparse-refine=on -o carry-co-out=1 -o join-rule=on"
     },
     {
       "id": "sta",
@@ -126,6 +126,7 @@
     "synth.warn.UNOPTFLAT": "1",
     "synth.warn.TIMESCALEMOD": "1",
     "synth.warn.SPECIFYIGN": "1",
+    "synth.warn.USEBEFOREDECL": "1",
     "synth.timing": "1"
   },
   "bpi_bridge_dir": "~/synthgui-work/vc707_bpi_bridge"

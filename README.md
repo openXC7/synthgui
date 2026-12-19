@@ -22,14 +22,20 @@ What it does today (stage one: every tool is a separate process):
   per pipeline step with `{name}` placeholders for any field and for the
   derived paths `{work} {json} {edif} {fasm} {placement} {bit} {sources}
   {incdirs} {defines} {blackboxes}`.  Steps change without rebuilding.
+* **Pages**: one at a time, by tab: **Project** (Run all, Stop, open, new, Settings, Block RAMs, each step's state and
+  the problems), **Edit**, then one per stage of the flow: **Synthesis** (its options, log, area), **Place & route**
+  (options, its logs, the chip), **Timing** (Fmax, critical path, OpenSTA's log) and **Bitstream** (LVS, the bitstream,
+  UF2, programming). On a phone (the screen's shorter side under 600 points) the tabs are along the bottom, with short
+  names, and a menu of the sources takes the place of the file tree; `SYNTHGUI_LAYOUT=phone` (or `desktop`) chooses.
 * **Editor**: file tree, tabbed editors with SystemVerilog / XDC
   highlighting, Ctrl+S saves.  Problems with a `file:line` open there.
-* **Pipeline**: a toolbar button per step plus *Run all*; each step runs in
-  the project's work directory, streams into the Log view, is saved as
-  `<work>/<step>.log`, and shows ok / FAILED and its time in the status bar.
+* **Pipeline**: a button per step on its stage's page, plus *Run all* on the Project page; each step runs in
+  the project's work directory, streams into its log there (its page comes forward while it runs), is saved as
+  `<work>/<step>.log`, and shows ok / FAILED and its time beside its button and on the Project page.
+  The Problems list starts empty when a project opens and shows the errors and warnings of the steps run since.
 * **Settings** (*Settings...* in the application menu on macOS, Cmd+,; File menu elsewhere), per user. The **Flow** tab has a tick
   box for each step of the project: *Run all* (and `--run all`) calls the ticked ones, in the flow's order, and the status bar
-  (or stderr) says which it left out. A step's own toolbar button, and naming it (`--run program_uf2`), always run it. The choice
+  (or stderr) says which it left out. A step's own button, and naming it (`--run program_uf2`), always run it. The choice
   is kept by step name, so it holds for every project; a step never ticked or cleared is on, except one that writes the board's
   non-volatile memory (the Sonata's `program_uf2`, which copies the UF2 to the SONATA drive, where the board writes it to flash; or
   any step with `"nonvolatile": true` in the project file), which is **off until ticked**. That replaces the earlier single
@@ -151,7 +157,7 @@ RAM read path cannot meet.
 
 ## New projects
 
-Run `build/synthgui` without `--project`, or press "New project..." on the toolbar, to
+Run `build/synthgui` without `--project`, or press "New project..." on the Project page, to
 get the new-project dialog. Choose a flow template from `projects/`, which supplies the
 toolchain paths, steps, part and black boxes. Then add sources with the file pickers.
 
@@ -163,7 +169,7 @@ toolchain paths, steps, part and black boxes. Then add sources with the file pic
 - **Work directory and project file:** default to `~/synthgui-work/<name>` and
   `projects/<name>.json`.
 
-"Open existing..." in the dialog, or "Open project..." on the toolbar, opens a project
+"Open existing..." in the dialog, or "Open project..." on the Project page, opens a project
 file in a new window.
 
 ## VC707 linear BPI flash
@@ -211,7 +217,7 @@ stay separate executables, started as processes.
 | tool | what it does | the program it is checked against |
 | --- | --- | --- |
 | `fasm2frames` (`tools/fasm2frames/`) | FASM to frames, with prjxray's IO-bank and glue rules (a port of prjxray's `utils/fasm2frames.py`, ISC licence, notice kept) | `xc7/fasm2frames_fast.py` |
-| `bit2uf2` (`tools/bit2uf2/`) | wraps a bitstream in UF2 blocks for the Sonata board's SONATA drive | `xc7/bit2uf2.py` |
+| `bit2uf2` (`tools/bit2uf2/`) | wraps a bitstream in UF2 blocks for the Sonata board's SONATA drive; keeps only the file name in the header's design name, which the board's firmware rejects when long | `xc7/bit2uf2.py` |
 | `sta-prep` (`tools/sta_prep/`) | nextpnr's routed JSON and SDF to a Liberty file, a Verilog netlist and the Tcl `sta` reads | `sta/nextpnr_sta.py` |
 | `bram-fom` (`tools/bram_fom/`) | the block RAM figure of merit | `deps/nextpnr/.github/scripts/bram_fom.py` |
 | `pr-partial` (`tools/pr_partial/`) | partial reconfiguration: `merge` a window's FASM into the harness's, `extract` the ICAPE2 image from the merged frames; `prep` (a harness's trimmed tile grid, base FASM, row description and trimmed database) and `extract --row` (the image with no tilegrid, for a small board) came from prototypes | `xc7/pr_partial.py` (merge, extract); the fast path against the full `extract`'s image |
@@ -221,7 +227,8 @@ stay separate executables, started as processes.
 | `at-decode` (`tools/at_decode/`) | decodes an at-speed block's LFSR counter states to counts | `xc7/at_decode.py` |
 | `bram-init` (`tools/bram_init/`) | new block RAM contents in a routed FASM, so a memory image changes without another place and route | vortex `hw/syn/xilinx/vc707/update_bram_init.py` |
 
-Each is also a command, `build/synthgui --tool NAME args`, for scripts and for the checks: `tools/*/compare.sh` runs the
+The flow runs them inside synthgui, each on a thread of its own (*Tools on threads*, below). Each is also a command,
+`build/synthgui --tool NAME args`, for scripts and for the checks: `tools/*/compare.sh` runs the
 Python original and the tool on the same inputs and compares the outputs byte for byte (every FASM, netlist and placement
 in `~/synthgui-work` gave identical results, on Artix-7 and Virtex-7). The Python files stay in the tree as the reference.
 
@@ -231,7 +238,7 @@ without Qt (`CXX=...rv32g-g++` for an RV32 board, where no interpreter is accept
 console and network helpers in `xc7/` (`bios_cmd.py`, `bios_catch.py`, `sfl_upload.py`, `tftp_serve.py`) are not flow
 converters and stay Python.
 
-**Block RAMs...** in the toolbar (or `synthgui --bram-init routed.fasm`, no project needed) lists every block RAM of the
+**Block RAMs...** on the Project page (or `synthgui --bram-init routed.fasm`, no project needed) lists every block RAM of the
 routed FASM with its tile, width, depth and, from the `_placement.json` beside it, the cell it holds, and shows the
 selected one's contents as a hex dump. Pick rows and give them images (`.hex`/`.mem` as `$readmemh`, anything else raw
 words; `lane<NN>.hex` files by a number in the cell name; or one flat binary split into byte lanes), then Save and run the
@@ -280,7 +287,11 @@ panel is never initialised and stays blank.
 The Xilinx primitive models Verilator reads as cell stubs, and that the
 mapped Verilog simulates against, are `xc7/cells_sim.v` and
 `xc7/cells_xtra.v`: yosys's (ISC licence, kept in their headers), copied in
-so that the flow needs no yosys at all.
+so that the flow needs no yosys at all. yosys has only the ports and timing of
+RAMB18E1 and RAMB36E1; `cells_sim.v` adds their behaviour (INIT_xx contents,
+widths, write modes, output registers, SDP, cascade), and
+`xc7/cells_sim_test/run.sh` checks it under Verilator, against Vivado's own
+models when they are installed.
 | `prjxray-db` | segbits database (large) |
 | `OpenSTA` | `sta` |
 | `openFPGALoader` | programming |
@@ -296,9 +307,33 @@ alike. On macOS install the prerequisites with Homebrew first:
 and configure the GUI with `cmake -S . -B build -DCMAKE_PREFIX_PATH=$(brew --prefix qt)`.
 
 **One program.** `scripts/tool-objects.sh` turns each tool built there into one object (ELF, Mach-O or Windows
-archives), and `-DSYNTHGUI_STATIC_TOOLS=$PWD/build-deps/toolobjs` links them into synthgui; the flow then starts each as
-`synthgui --tool NAME`, a process of its own, and the tools' executables are not needed. The packages for all three
-systems are built this way (one program to sign), and so is CI. The bitstreams are the same either way.
+archives), and `-DSYNTHGUI_STATIC_TOOLS=$PWD/build-deps/toolobjs` links them into synthgui; the flow then runs each on a
+thread of synthgui (below), and the tools' executables are not needed. The packages for all three systems are built this
+way (one program to sign), and so is CI. The bitstreams are the same either way.
+
+**Credits.** A splash screen as synthgui starts rolls the authors of each component it is built from (Verilator,
+nextpnr, Project X-Ray, OpenSTA ...), as a film's credits roll: Continue (or a tap outside the list) closes it, a desktop's
+mouse wheel stops it to scroll by hand. **About...** on the Project page (Help > About on a desktop) lists them as a document. A
+build with the tools linked in credits only those it has (no openFPGALoader on iOS). `scripts/authors.sh` writes `assets/authors.txt` from each component's git history: names only, an author
+renamed under the name of their latest commit, `assets/authors.mailmap` for renames a history does not show. Run it again
+when a dependency moves.
+
+**Tools on threads.** synthgui never starts a copy of itself. Each run of a tool, built-in (`@fasm2frames`) or linked in
+(`nextpnr-himbaechel`), has a thread of its own, and a [mimalloc](https://github.com/microsoft/mimalloc) heap on that
+thread, which its `new` allocates from (`toolthread.h`). The log names the thread: `(nextpnr-himbaechel: in synthgui,
+thread 70934068)`. A linked-in tool was written to run once in a process (Verilator asserts as much), so on macOS and iOS
+each run starts as a new process would: `tool-objects.sh` gives the tool's data, zero-filled data and static constructors
+sections of their own (the constructors as plain data, which the program's loader does not run), and before each run
+synthgui puts the data back as it was loaded, zeroes the rest and runs the constructors; the tool's C `malloc` comes from
+the run's heap too, and when the run ends the heap goes with everything in it. The C++ global locale, the directory and the
+environment are put back after each run. On Linux and Windows, and for the built-in tools, the heap and the globals are
+kept between runs. `--run STEPS --repeat N` runs the steps N times in one process, the check that every tool runs again.
+One project is open and its steps run one at a time, so while a linked-in tool runs, synthgui's standard output and error
+are the step's log, its directory is the step's and its environment has the step's variables. `tool-objects.sh` gives
+each linked-in tool an `exit()` of its own that ends the run rather than synthgui. **Stop** ends a run at the tool's next
+allocation (a built-in tool's next output too), with status 130; a tool waiting on a device does not see it until it
+allocates. CMake uses an installed mimalloc 3, or fetches v3.7.2 (`-DSYNTHGUI_MIMALLOC_SOURCE=DIR` builds a checkout
+instead).
 
 ### CI
 
@@ -378,6 +413,44 @@ draft release to check and publish; the zip it makes is unsigned and is signed b
 The GUI alone also builds with the Qt installer's kits (MSVC 2022 or MinGW) and no submodules:
 `cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.x.x/msvc2022_64 && cmake --build build --config Release`, then
 `windeployqt --release build/Release/synthgui.exe`.
+
+### iOS (iPhone, iPad)
+
+An iOS app runs no other program, so on iOS every tool must be linked in. That makes it a check that synthgui is
+self-contained. `scripts/ios-deps.sh` cross-builds the tools and their libraries (Boost, Tcl, CUDD, CaDiCaL) into
+`build-ios/SDK-ARCH/` and makes their objects. It builds for the simulator by default, x86_64, because Qt's iOS
+libraries hold arm64 only for devices; on Apple silicon the simulator then runs under Rosetta.
+`IOS_SDK=iphoneos IOS_ARCH=arm64` builds for a device. openFPGALoader is left out, since an app has no raw USB access. A step's `cp` to a place outside the app
+(the Sonata's `/Volumes/SONATA/`) asks for the folder to copy to: pick the drive plugged into the phone. synthgui
+writes the file in order and flushes it to the drive, since the board acts on the last block and iOS keeps an external
+drive's writes cached otherwise (`ios_export.mm`).
+
+The app's icon and its launch screen (`assets/ios/`: `Assets.xcassets`, `LaunchScreen.storyboard`) are drawn by
+`logo.h`, a chip whose net is routed from one cell to three. iOS shows the launch screen from the bundle while it loads
+the app, before any of synthgui runs. After a change to `logo.h`, `scripts/ios-art.sh build/synthgui` writes the images
+again (they are committed). iOS draws a launch screen only from a signed bundle: a simulator build made with
+`CODE_SIGNING_ALLOWED=NO` shows black until `codesign --force --sign - synthgui.app`.
+
+```sh
+scripts/build-deps.sh nextpnr                 # the chip databases: data, the same on every system
+scripts/ios-deps.sh                           # -> build-ios/iphonesimulator-x86_64/build-deps/toolobjs
+cmake -S . -B build-ios/app -G Xcode -DCMAKE_TOOLCHAIN_FILE=~/Qt/6.x.x/ios/lib/cmake/Qt6/qt.toolchain.cmake \
+    -DQT_HOST_PATH=~/Qt/6.x.x/macos -DSYNTHGUI_STATIC_TOOLS=$PWD/build-ios/iphonesimulator-x86_64/build-deps/toolobjs
+xcodebuild -project build-ios/app/synthgui.xcodeproj -scheme synthgui -configuration Release -sdk iphonesimulator \
+    ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO
+```
+
+The build copies what the flow reads into the app (`scripts/ios-data.cmake`). That covers `xc7/`, the projects in
+`SYNTHGUI_IOS_PROJECTS` (by default the 11 Sonata projects that need only their bitstream on the board), and the database and chip database of each device in
+`SYNTHGUI_IOS_DEVICES` (default `xc7a50t`). It also covers Verilator's `include/` and Tcl's script library. Work
+directories go under the app's Documents. For sonata_johnson, every step from synth to bit gives in the simulator the
+same netlist, FASM, frames, timing report and bitstream as the Mac.
+
+The tools needed a few changes for iOS, all made by `ios-deps.sh` without changing `deps/`:
+- **Verilator and ABC:** iOS has no `system()`, so their calls go to one in synthgui that runs nothing. ABC builds in a
+  copy, so the Mac's `libabc.a` is untouched.
+- **CaDiCaL:** gets an empty `libproc.h`.
+- **Tcl:** built without loading of extensions and without common symbols.
 
 ## macOS release
 

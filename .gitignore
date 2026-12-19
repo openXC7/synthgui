@@ -2,9 +2,11 @@ build/
 shots/
 build.cmake.log
 build-deps/
+build-ios/
 build-release/
 __pycache__/
 ci-work/
 
 # run outputs and logs, one folder per experiment (see STATUS.md)
 runs/
+build-cross-riscv64/

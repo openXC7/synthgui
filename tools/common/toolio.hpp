@@ -3,7 +3,10 @@
 //   toolio::out / err   printf for stdout / stderr, to the calling thread's sink if one is set
 //   toolio::write       the same for raw bytes
 //   toolio::Exit        thrown where a stand-alone program would call exit(): the caller turns it into the step's result
+//   toolio::stop        set by the thread that runs the tool (toolthread.cpp): when it turns true (Stop), the tool's next
+//                       output throws Exit{130}
 #pragma once
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <string>
@@ -15,10 +18,12 @@ struct Sink {
     virtual void write(bool is_err, const char* data, size_t n) = 0;
 };
 inline thread_local Sink* sink = nullptr;                      // none: the process's own stdout / stderr
+inline thread_local const std::atomic<bool>* stop = nullptr;   // none: the tool runs to its end
 
 struct Exit { int code; };
 
 inline void write(bool is_err, const char* d, size_t n) {
+    if (stop && stop->load(std::memory_order_relaxed)) throw Exit{130};
     if (sink) sink->write(is_err, d, n);
     else fwrite(d, 1, n, is_err ? stderr : stdout);
 }

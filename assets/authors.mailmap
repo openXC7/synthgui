@@ -1,0 +1,9 @@
+# git mailmap for scripts/authors.sh: names a component's own history does not bring up to date (an author renamed
+# after their last commit there). Claire Xenia Wolf: her commits in nextpnr and Project X-Ray all predate her rename
+# (the same mapping is in the .mailmap of Yosys, a project of hers that synthgui does not use).
+Claire Xenia Wolf <claire@clairexen.net> <clifford@clifford.at>
+Claire Xenia Wolf <claire@clairexen.net> <cliffordvienna@gmail.com>
+# nextpnr's lead author: their latest commits are as "gatecat <gatecat@ds0.me>", one older one joins that address to the
+# earlier name, used with these addresses too
+gatecat <gatecat@ds0.me> <dave@ds0.me>
+gatecat <gatecat@ds0.me> <davey1576@gmail.com>

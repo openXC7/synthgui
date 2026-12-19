@@ -9,7 +9,7 @@
 #
 # ONE PROGRAM: when scripts/tool-objects.sh has made build-deps/toolobjs/, the third-party tools (Verilator,
 # nextpnr-himbaechel, OpenSTA, openFPGALoader, xc7frames2bit, tileverilog, lvs_equiv) are linked into synthgui.exe
-# (SYNTHGUI_STATIC_TOOLS, tools/embedded/) and the flow starts each as synthgui.exe --tool NAME, a process of its own:
+# (SYNTHGUI_STATIC_TOOLS, tools/embedded/) and the flow runs each on a thread of synthgui.exe (toolthread.h):
 # the package has one executable, and one Authenticode signature covers every program in it. Their data stays where
 # it was, except nextpnr's chip databases: nextpnr looks for share/ beside or above its executable, which is now
 # bin/synthgui.exe, so they go to share/himbaechel/.
