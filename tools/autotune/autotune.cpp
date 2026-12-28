@@ -218,6 +218,9 @@ struct RouteWatch {
     }
 };
 
+// the exit code of a run stopped by its RouteWatch (run_through)
+const int RC_HOPELESS = -3;
+
 // an exit status as a shell gives it: the code, or 128 + the signal that ended it (an assertion's abort: 134). -1 is kept
 // for a run this tool stopped at a deadline, so a crash is never taken for a run that was only slow.
 #ifdef _WIN32
@@ -327,9 +330,6 @@ void stop(Proc& p) {
     release(p);
 }
 
-// the exit code a run stopped by its RouteWatch gives
-const int RC_HOPELESS = -3;
-
 // run argv with its output passed through as it comes; its exit code
 int run_through(const Args& argv, RouteWatch* watch = nullptr) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
@@ -416,9 +416,6 @@ void stop(Proc& p) {
 }
 
 // run argv with its output passed through as it comes; its exit code
-// the exit code a run stopped by its RouteWatch gives
-const int RC_HOPELESS = -3;
-
 int run_through(const Args& argv0, RouteWatch* watch = nullptr) {
     Args argv = resolve(argv0);
     int fds[2];
