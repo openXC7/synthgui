@@ -149,6 +149,78 @@ Args resolve(const Args& argv) {
     return a;
 }
 
+// ------------------------------------------------------------------ the route watchdog
+
+// RouteWatch reads a run's output as it comes for router2's progress lines ("iter=N wires=W overused=O overuse=U") and
+// says when the route has no hope of converging in its budget, so a final run that will not route is stopped in
+// minutes, not left for hours (the Sonata builds under HeAP: overuse rising again after iteration 10 -- cbzone 2728 at
+// 17 to 3539 at 20, ocaml 1955 at 9 to 2736 at 15 -- where the routes that converge fall geometrically, cdc6000 under
+// the static placer 63532, 319, 50 at iterations 1, 5, 10 and none by 22 to 32). Hopeless when, from iteration
+// min_iter on:
+//   stalled: the overuse is no lower than it was `window` iterations before; or
+//   too slow: at the rate (log overuse per iteration) and the seconds per iteration of the last `window` iterations,
+//             reaching no overuse would take longer than the route budget left;
+// and either only while the overuse is at least min_overuse (100): a route that converges ends bouncing between 1 and
+// 20 for a few iterations (11 of 51 converging Sonata routes would have been stopped there), where every hopeless one
+// stalled at 167 or more. Replayed over 59 router2 logs of cdc6000, cbzone and ocaml: none of the 51 that converged
+// stopped, the 8 that did not stopped at iterations 10 to 30 (cdc6000 with nextpnr's defaults: 29, where it ran on to
+// 95 in three hours).
+struct RouteWatch {
+    double budget = 3600;  // seconds from the router's first iteration (vc707_ethmin: 43 min with the gentle schedule)
+    int min_iter = 10, window = 5;
+    double min_overuse = 100;
+    std::string partial;
+    struct Pt { int iter; double overuse; double t; };
+    std::vector<Pt> pts;
+    Clock::time_point t0 = Clock::now();
+    bool hopeless = false;
+    std::string why;
+    void feed(const char* b, size_t n) {
+        partial.append(b, n);
+        size_t e;
+        while ((e = partial.find('\n')) != std::string::npos) {
+            line(partial.substr(0, e));
+            partial.erase(0, e + 1);
+        }
+    }
+    void line(const std::string& l) {
+        size_t p = l.find("iter="), q = l.find(" overuse=");
+        if (p == std::string::npos || q == std::string::npos || l.find("wires=") == std::string::npos) return;
+        const int it = atoi(l.c_str() + p + 5);
+        const double u = atof(l.c_str() + q + 9);
+        // a new route (the router restarts its count after a placement relief or a second pass): a fresh curve
+        if (!pts.empty() && it <= pts.back().iter) pts.clear();
+        pts.push_back({it, u, secs_since(t0)});
+        judge();
+    }
+    void judge() {
+        if (hopeless || pts.size() <= (size_t)window) return;
+        const Pt& now = pts.back();
+        const Pt& then = pts[pts.size() - 1 - window];
+        if (now.iter < min_iter || now.overuse < min_overuse) return;
+        char b[256];
+        if (now.overuse >= then.overuse) {
+            snprintf(b, sizeof b, "the route stalled: overuse %.0f at iteration %d, %.0f at %d", then.overuse, then.iter, now.overuse,
+                     now.iter);
+            hopeless = true, why = b;
+            return;
+        }
+        const double rate = std::log(then.overuse / now.overuse) / double(now.iter - then.iter);       // per iteration
+        const double per_iter = (now.t - then.t) / double(now.iter - then.iter);                       // seconds
+        const double eta = std::log(std::max(1.0, now.overuse)) / rate * per_iter;
+        const double left = budget - (now.t - pts.front().t);
+        if (eta > left) {
+            snprintf(b, sizeof b, "the route will not converge in its budget: overuse %.0f at iteration %d, falling %.1f%% an "
+                     "iteration at %.0f s each, about %.0f s more against %.0f s left", now.overuse, now.iter,
+                     100 * (1 - std::exp(-rate)), per_iter, eta, left);
+            hopeless = true, why = b;
+        }
+    }
+};
+
+// the exit code of a run stopped by its RouteWatch (run_through)
+const int RC_HOPELESS = -3;
+
 // an exit status as a shell gives it: the code, or 128 + the signal that ended it (an assertion's abort: 134). -1 is kept
 // for a run this tool stopped at a deadline, so a crash is never taken for a run that was only slow.
 #ifdef _WIN32
@@ -259,7 +331,7 @@ void stop(Proc& p) {
 }
 
 // run argv with its output passed through as it comes; its exit code
-int run_through(const Args& argv) {
+int run_through(const Args& argv, RouteWatch* watch = nullptr) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
@@ -271,12 +343,23 @@ int run_through(const Args& argv) {
     if (!p.ok()) { CloseHandle(rd); return -1; }
     char buf[4096];
     DWORD n;
-    while (ReadFile(rd, buf, sizeof buf, &n, nullptr) && n > 0) toolio::write(false, buf, n);
+    bool stopped = false;
+    while (ReadFile(rd, buf, sizeof buf, &n, nullptr) && n > 0) {
+        toolio::write(false, buf, n);
+        if (watch && !stopped) {
+            watch->feed(buf, n);
+            if (watch->hopeless) {
+                if (p.job) TerminateJobObject(p.job, 1);
+                else TerminateProcess(p.process, 1);
+                stopped = true;
+            }
+        }
+    }
     CloseHandle(rd);
     WaitForSingleObject(p.process, INFINITE);
     int rc = 255;
     finished(p, rc);
-    return rc;
+    return stopped ? RC_HOPELESS : rc;
 }
 
 #else
@@ -333,7 +416,7 @@ void stop(Proc& p) {
 }
 
 // run argv with its output passed through as it comes; its exit code
-int run_through(const Args& argv0) {
+int run_through(const Args& argv0, RouteWatch* watch = nullptr) {
     Args argv = resolve(argv0);
     int fds[2];
     if (pipe(fds) != 0) return -1;
@@ -346,18 +429,33 @@ int run_through(const Args& argv0) {
     posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
     posix_spawn_file_actions_addclose(&fa, fds[0]);
     posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawnattr_t at;
+    posix_spawnattr_init(&at);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);  // so a stop reaches what it started
+    posix_spawnattr_setpgroup(&at, 0);
     pid_t pid;
-    int rc = posix_spawnp(&pid, cargv[0], &fa, nullptr, cargv.data(), environ);
+    int rc = posix_spawnp(&pid, cargv[0], &fa, &at, cargv.data(), environ);
     posix_spawn_file_actions_destroy(&fa);
+    posix_spawnattr_destroy(&at);
     close(fds[1]);
     if (rc != 0) { close(fds[0]); return -1; }
     char buf[4096];
     ssize_t n;
-    while ((n = read(fds[0], buf, sizeof buf)) > 0) toolio::write(false, buf, (size_t)n);
+    bool stopped = false;
+    while ((n = read(fds[0], buf, sizeof buf)) > 0) {
+        toolio::write(false, buf, (size_t)n);
+        if (watch && !stopped) {
+            watch->feed(buf, (size_t)n);
+            if (watch->hopeless) {
+                kill(-pid, SIGTERM);
+                stopped = true;
+            }
+        }
+    }
     close(fds[0]);
     int st = 0;
     waitpid(pid, &st, 0);
-    return exit_code(st);
+    return stopped ? RC_HOPELESS : exit_code(st);
 }
 
 #endif
@@ -617,7 +715,36 @@ struct Probe {
     // -o place-metrics's "fom:" line (place_fom.h): congestion and winding
     bool fom = false;
     double hot = 0, over250 = 0, turn = 0, revs = 0, cl_crit = 0;
+    // its Steiner routability figures (nextpnr's -o place-metrics, routing_util.cc), when the binary writes them
+    bool st = false;
+    double st_hot = 0, st_peak = 0, st_p99 = 0, st_raw = 0;
 };
+
+// ROUTABILITY: whether a placement can be routed at all, from its Steiner figures. A placement that fails ranks below
+// every one that passes, whatever else is said for it, and is not routed unless nothing passes. Calibrated on 26
+// placements (cdc6000, cbzone, ocaml on the xc7a50t; vc707_crypt, legend64_vc707, vc707_ethmin, vc707_romlinux on the
+// xc7vx485t; HeAP and the static placer): every one that routed had at most 0.37% of its INT tiles above full
+// (vc707_ethmin, static), every one with 4.7% or more stayed in router iteration 1 for 20 minutes. The window peak does
+// not separate them (vc707_ethmin's static placement routed at a peak of 129%), so it is off unless --gate-peak sets it.
+double gate_st_hot = 0.015, gate_st_peak = 1e9;
+// The static placer's placements are routed with router2's gentle schedule (nextpnr's default with --placer static
+// since 2026-12-28), which routes far more: nextpnr's own static placement of the W=256 random graph routes at 5.9% of
+// its INT tiles above full, where Vivado's W=512 placement (12.8%) and W=1024 (39-47%) still do not.
+double gate_st_hot_static = 0.10;
+bool predicted_unroutable(const Probe& p, std::string* why = nullptr) {
+    if (!p.st) return false;
+    char b[200];
+    const double gate = starts_with(p.name, "static") ? gate_st_hot_static : gate_st_hot;
+    if (p.st_hot > gate) {
+        if (why) { snprintf(b, sizeof b, "%.2f%% of the INT tiles above full (the gate: %.2f%%)", 100 * p.st_hot, 100 * gate); *why = b; }
+        return true;
+    }
+    if (p.st_peak > gate_st_peak) {
+        if (why) { snprintf(b, sizeof b, "window utilisation peak %.0f%% (the gate: %.0f%%)", 100 * p.st_peak, 100 * gate_st_peak); *why = b; }
+        return true;
+    }
+    return false;
+}
 
 // the "fom:" line: "fom: fmax F tort T revs R turn U over250 O hot H cl_all A cl_crit C"
 void read_fom(const std::string& path, Probe& pr) {
@@ -634,6 +761,11 @@ void read_fom(const std::string& path, Probe& pr) {
         pr.fom = true;
         pr.hot = m["hot"], pr.over250 = m["over250"], pr.turn = m["turn"];
         pr.revs = m.count("revs") ? m["revs"] : 0, pr.cl_crit = m.count("cl_crit") ? m["cl_crit"] : 0;
+        if (m.count("st_hot") && m.count("st_peak")) {
+            pr.st = true;
+            pr.st_hot = m["st_hot"], pr.st_peak = m["st_peak"];
+            pr.st_p99 = m.count("st_p99") ? m["st_p99"] : 0, pr.st_raw = m.count("st_raw") ? m["st_raw"] : 0;
+        }
     }
 }
 
@@ -651,6 +783,15 @@ bool ranks_above(const Probe& a, const Probe& b, double margin, std::string* why
         return true;
     };
     if (rank_by_fom && a.fom && b.fom && !a.route && !b.route) {
+        std::string wa, wb;
+        const bool ua = predicted_unroutable(a, &wa), ub = predicted_unroutable(b, &wb);
+        if (!ua && ub) { if (why) *why = "routable, where the other is not: " + wb; return true; }
+        if (ua && !ub) return false;
+        if (ua && ub) {  // both fail: the nearer to passing
+            if (beyond(b.st_hot, a.st_hot, 0.0005, 0.1)) return say("less over capacity: %.2f%% of INT tiles above full against %.2f%%",
+                                                                    100 * a.st_hot, 100 * b.st_hot);
+            if (beyond(a.st_hot, b.st_hot, 0.0005, 0.1)) return false;
+        }
         if (beyond(b.hot, a.hot, 0.1, 0.1)) return say("less congested: %.2f%% of cells in hot tiles against %.2f%%", a.hot, b.hot);
         if (beyond(a.hot, b.hot, 0.1, 0.1)) return false;
         if (beyond(b.over250, a.over250, 0.5, 0.1)) return say("less congested: overflow %.2f per cell against %.2f", a.over250, b.over250);
@@ -775,6 +916,13 @@ void run_probes(std::vector<Probe>& probes, const Args& base, const std::string&
                             snprintf(b, sizeof b, "; hot %.2f%%, over250 %.2f, turning %.2f", pr.hot, pr.over250, pr.turn);
                             pr.fmax_text += b;
                         }
+                        if (pr.st) {
+                            std::string why;
+                            char b[160];
+                            snprintf(b, sizeof b, "; Steiner: %.2f%% of INT tiles above full, peak %.0f%%", 100 * pr.st_hot, 100 * pr.st_peak);
+                            pr.fmax_text += b;
+                            if (predicted_unroutable(pr, &why)) pr.fmax_text += " -- predicted not to route (" + why + ")";
+                        }
                     }
                     if (pr.score <= 0) pr.score = score_log(pr.log, pr.fmax_text);
                 }
@@ -820,7 +968,7 @@ void add_vopt(Args& a, const std::string& kv) { a.push_back("-o"); a.push_back(k
 }  // namespace
 
 int autotune_main(int argc, char** argv) {
-    double budget = 300, margin = 0.02;
+    double budget = 300, margin = 0.02, route_budget = 3600;
     int jobs = 0, cores_opt = 0;
     bool dry = false;
     std::string dir;
@@ -834,6 +982,10 @@ int autotune_main(int argc, char** argv) {
         else if (a == "--cores" && i + 1 < argc) cores_opt = atoi(argv[++i]);
         else if (a == "--dir" && i + 1 < argc) dir = argv[++i];
         else if (a == "--margin" && i + 1 < argc) margin = atof(argv[++i]);
+        else if (a == "--route-budget" && i + 1 < argc) route_budget = atof(argv[++i]);
+        else if (a == "--gate-hot" && i + 1 < argc) gate_st_hot = atof(argv[++i]);
+        else if (a == "--gate-hot-static" && i + 1 < argc) gate_st_hot_static = atof(argv[++i]);
+        else if (a == "--gate-peak" && i + 1 < argc) gate_st_peak = atof(argv[++i]);
         else if (a == "--dry-run") dry = true;
         else if (a == "--rank" && i + 1 < argc) {
             std::string r = argv[++i];
@@ -842,7 +994,7 @@ int autotune_main(int argc, char** argv) {
             else { toolio::out("autotune: --rank takes fom or estimate\n"); return 2; }
         }
         else if (a == "-h" || a == "--help") {
-            toolio::out("usage: autotune [--budget S] [--jobs N] [--cores C] [--dir D] [--margin F] [--rank fom|estimate] [--dry-run] -- NEXTPNR ARGS...\n");
+            toolio::out("usage: autotune [--budget S] [--jobs N] [--cores C] [--dir D] [--margin F] [--rank fom|estimate] [--route-budget S] [--gate-hot F] [--gate-hot-static F] [--gate-peak F] [--dry-run] -- NEXTPNR ARGS...\n");
             return 0;
         } else {
             toolio::err("autotune: unknown option %s (the nextpnr command goes after --)\n", a.c_str());
@@ -937,6 +1089,13 @@ int autotune_main(int argc, char** argv) {
             } else
                 w1.push_back({"static", {"--placer", "static"}, "static placer"});
         }
+        // The static placer is the default (2026-12-26): it routed every design of a comparison against HeAP, where HeAP
+        // routed four of eleven -- cdc6000, cbzone, ocaml (xc7a50t) and vc707_crypt, legend64_vc707, vc707_ethmin,
+        // vc707_romlinux (xc7vx485t): vc707_crypt 116.84 MHz against 91.68, vc707_romlinux 68.62 against 65.90 in half
+        // the time, legend64_vc707 and vc707_ethmin routed in 22 and 28 minutes where HeAP had not in 30, and on the
+        // xc7a50t HeAP's placements (5 to 21% of the INT tiles over capacity) did not route at all.  Its setups start
+        // first, so that with fewer slots than setups they are never the ones left waiting.
+        std::stable_partition(w1.begin(), w1.end(), [](const Probe& p) { return starts_with(p.name, "static"); });
     } else
         w1.push_back({"given", {}, "the command's own placer"});
     // Wave 1 has until 60% of the budget; if by then nothing has placed in under 35% of it (so a second wave could not
@@ -967,7 +1126,12 @@ int autotune_main(int argc, char** argv) {
         if (p.name == "heap") heap_probe = &p;
     bool heap_kept = false, heap_stalled = false;
     int heap_iters = 0;
-    if (!dense && heap_probe && heap_probe->rc == -1 && b1 != heap_probe) {
+    // Only when no static setup placed: with the static placer the default, a finished static placement is not given up
+    // for a HeAP still running (legend64_vc707: HeAP not placed in 30 minutes, the static placer routed in 22).
+    bool static_placed = false;
+    for (auto& p : w1)
+        if (starts_with(p.name, "static") && p.rc == 0 && p.score > 0) static_placed = true;
+    if (!dense && !static_placed && heap_probe && heap_probe->rc == -1 && b1 != heap_probe) {
         heap_iters = heap_iterations(heap_probe->log);
         if (heap_iters > 0) {
             b1 = heap_probe;
@@ -1073,7 +1237,7 @@ int autotune_main(int argc, char** argv) {
         std::vector<std::string> order;
         if (!chosen.empty()) {}  // decided above
         else if (dense) order = {"static-dp+sa", "static-dp", "heap-spread", "heap"};
-        else order = {"heap", "static-dp+sa"};
+        else order = {"static-dp+sa", "static-dp", "heap"};  // the static placer first here too (wave 1's note)
         for (auto& name : order) {
             const Probe* p = nullptr;
             for (auto& q : w1)
@@ -1116,6 +1280,9 @@ int autotune_main(int argc, char** argv) {
                 if (p.fom)
                     o << ", \"hot\": " << p.hot << ", \"over250\": " << p.over250 << ", \"turn\": " << p.turn << ", \"revs\": " << p.revs
                       << ", \"cl_crit\": " << p.cl_crit;
+                if (p.st)
+                    o << ", \"st_hot\": " << p.st_hot << ", \"st_peak\": " << p.st_peak << ", \"st_p99\": " << p.st_p99
+                      << ", \"st_raw\": " << p.st_raw << ", \"predicted_unroutable\": " << (predicted_unroutable(p) ? "true" : "false");
                 o << "}";
                 first = false;
             }
@@ -1127,14 +1294,41 @@ int autotune_main(int argc, char** argv) {
     for (auto& r : reasons) toolio::out("autotune:   %s\n", r.c_str());
     if (dry) return 0;
 
-    Args final_cmd = cmd.argv;
-    final_cmd.insert(final_cmd.end(), chosen.begin(), chosen.end());
-    toolio::out("autotune: running %s\n", join(final_cmd).c_str());
-    int rc = run_through(final_cmd);
-    if (rc != 0 && !chosen.empty()) {
-        // never worse than not tuning: the command as it was given
-        toolio::out("autotune: the run with the chosen options failed (exit %d); running the command as given\n", rc);
-        rc = run_through(cmd.argv);
+    // The final run, watched (RouteWatch): stopped when its route has no hope in --route-budget, and then the other
+    // wave-1 placers that placed, best first by RANKING, with the route-stage rules, and last the command as given.
+    std::vector<std::pair<std::string, Args>> tries = {{"the chosen options", chosen}};
+    {
+        std::vector<const Probe*> alt;
+        for (auto& p : w1)
+            if (p.rc == 0 && p.score > 0 && !(b1 && p.name == b1->name)) alt.push_back(&p);
+        std::stable_sort(alt.begin(), alt.end(), [](const Probe* a, const Probe* b) { return ranks_above(*a, *b, 0.0); });
+        // the ranking puts a placement predicted not to route after every one that is not; one that fails the gate is
+        // left out of the fallbacks altogether (the command as given is still the last resort)
+        alt.erase(std::remove_if(alt.begin(), alt.end(), [](const Probe* p) { return predicted_unroutable(*p); }), alt.end());
+        Args route_rules;
+        for (size_t k = 0; k + 1 < chosen.size(); k++)
+            if (chosen[k] == "-o" && starts_with(chosen[k + 1], "join-rule=")) { route_rules.push_back("-o"); route_rules.push_back(chosen[k + 1]); }
+        for (auto* p : alt) {
+            Args a = p->extra;
+            a.insert(a.end(), route_rules.begin(), route_rules.end());
+            tries.push_back({"the next placer, " + p->name, a});
+        }
+        if (!chosen.empty()) tries.push_back({"the command as given", {}});
     }
-    return rc;
+    int rc = 0;
+    for (size_t k = 0; k < tries.size(); k++) {
+        Args final_cmd = cmd.argv;
+        final_cmd.insert(final_cmd.end(), tries[k].second.begin(), tries[k].second.end());
+        toolio::out("autotune: running %s (%s)\n", join(final_cmd).c_str(), tries[k].first.c_str());
+        RouteWatch watch;
+        watch.budget = route_budget;
+        rc = run_through(final_cmd, &watch);
+        if (rc == 0) return 0;
+        if (k + 1 == tries.size()) break;
+        if (rc == RC_HOPELESS)
+            toolio::out("autotune: stopped: %s; trying %s\n", watch.why.c_str(), tries[k + 1].first.c_str());
+        else
+            toolio::out("autotune: the run failed (exit %d); trying %s\n", rc, tries[k + 1].first.c_str());
+    }
+    return rc == RC_HOPELESS ? 1 : rc;
 }
